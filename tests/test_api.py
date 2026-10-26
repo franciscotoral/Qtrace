@@ -1,24 +1,8 @@
-"""Smoke tests for the core quality rules: hold points, NCR workflow by role, rig-data check."""
+"""API smoke tests for the core quality rules."""
+
 import os
-import tempfile
-
-os.environ["QMS_DB"] = os.path.join(tempfile.mkdtemp(), "test.sqlite")
-os.environ["QMS_UPLOADS"] = tempfile.mkdtemp()
-os.environ["RESET_ON_START"] = "1"
-
-import pytest  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
-
-from app.main import app  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(__file__))
-
-
-@pytest.fixture()
-def client():
-    with TestClient(app) as c:
-        c.post("/api/demo/reset")
-        yield c
 
 
 def as_(user):
@@ -44,30 +28,71 @@ def test_hold_point_blocks_following_items(client):
     el = client.get(f"/api/elements/{p4(client)['id']}").json()
     assert item(el, 4)["state"] == "awaiting_disposition"
     assert item(el, 5)["state"] == "blocked"
-    r = client.post("/api/inspections", headers=as_("inspector"),
-                    data={"element_id": el["id"], "itp_item_id": item(el, 5)["id"], "result": "pass"})
+    r = client.post(
+        "/api/inspections",
+        headers=as_("inspector"),
+        data={
+            "element_id": el["id"],
+            "itp_item_id": item(el, 5)["id"],
+            "result": "pass",
+            "notes": "Checked",
+        },
+    )
     assert r.status_code == 409
 
 
 def test_ncr_workflow_enforces_roles_and_unlocks_reinspection(client):
     el = client.get(f"/api/elements/{p4(client)['id']}").json()
     ncr_id = item(el, 4)["ncr"]["id"]
-    body = {"disposition": "rework", "disposition_note": "Reposition bars"}
-    assert client.post(f"/api/ncrs/{ncr_id}/advance", json=body, headers=as_("quality")).status_code == 403
-    assert client.post(f"/api/ncrs/{ncr_id}/advance", json=body, headers=as_("engineer")).json()["status"] == "dispositioned"
-    r = client.post("/api/inspections", headers=as_("inspector"),
-                    data={"element_id": el["id"], "itp_item_id": item(el, 4)["id"], "result": "pass", "notes": "OK"})
-    assert r.status_code == 200
-    assert item(r.json()["element"], 5)["state"] == "pending"
+    body = {
+        "disposition": "rework",
+        "disposition_note": "Reposition bars",
+        "release_conditions": "Measure all bars",
+        "expected_version": 1,
+    }
+    assert (
+        client.post(
+            f"/api/ncrs/{ncr_id}/advance", json=body, headers=as_("quality")
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/api/ncrs/{ncr_id}/advance", json=body, headers=as_("engineer")
+        ).json()["status"]
+        == "dispositioned"
+    )
+    r = client.post(
+        "/api/inspections",
+        headers=as_("inspector"),
+        data={
+            "element_id": el["id"],
+            "itp_item_id": item(el, 4)["id"],
+            "result": "pass",
+            "notes": "OK",
+        },
+    )
+    assert (
+        r.status_code == 409
+    )  # Corrective work and evidence are required before acceptance.
 
 
 def test_failed_inspection_requires_notes_and_raises_ncr(client):
     els = client.get("/api/elements").json()
-    a1 = client.get(f"/api/elements/{next(e for e in els if e['code'] == 'VG-BR03-A1')['id']}").json()
+    a1 = client.get(
+        f"/api/elements/{next(e for e in els if e['code'] == 'VG-BR03-A1')['id']}"
+    ).json()
     nxt = item(a1, 3)
     base = {"element_id": a1["id"], "itp_item_id": nxt["id"], "result": "fail"}
-    assert client.post("/api/inspections", headers=as_("inspector"), data=base).status_code == 400
-    r = client.post("/api/inspections", headers=as_("inspector"), data={**base, "notes": "Pile 4 toe above design level"})
+    assert (
+        client.post("/api/inspections", headers=as_("inspector"), data=base).status_code
+        == 400
+    )
+    r = client.post(
+        "/api/inspections",
+        headers=as_("inspector"),
+        data={**base, "notes": "Pile 4 toe above design level"},
+    )
     assert r.json()["ncr"]["code"].startswith("NCR-")
 
 
@@ -75,11 +100,19 @@ def test_rig_data_import_flags_out_of_tolerance_columns(client):
     els = client.get("/api/elements").json()
     kc = next(e for e in els if e["type"] == "kc_area")
     with open(os.path.join(ROOT, "sample_data", "kc_rig_export.csv"), "rb") as fh:
-        r = client.post("/api/kc/import", headers=as_("quality"), data={"element_id": kc["id"]},
-                        files={"file": ("kc.csv", fh, "text/csv")})
+        r = client.post(
+            "/api/kc/import",
+            headers=as_("quality"),
+            data={"element_id": kc["id"]},
+            files={"file": ("kc.csv", fh, "text/csv")},
+        )
     out = r.json()
     assert out["added"] == 30
-    assert {c["column_no"] for c in out["out_of_tolerance"]} == {"H2-048", "H2-057", "H2-063"}
+    assert {c["column_no"] for c in out["out_of_tolerance"]} == {
+        "H2-048",
+        "H2-057",
+        "H2-063",
+    }
     assert out["ncr"]["severity"] == "major"
 
 

@@ -9,9 +9,17 @@ User=qtrace
 WorkingDirectory=/opt/qtrace
 Environment=QMS_DB=/opt/qtrace/data/qms.sqlite
 Environment=QMS_UPLOADS=/opt/qtrace/data/uploads
-Environment=RESET_ON_START=1
+EnvironmentFile=/etc/qtrace/environment
+Environment=RESET_ON_START=0
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/qtrace/data
+UMask=0077
 ExecStart=/opt/qtrace/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8010 --proxy-headers
 Restart=on-failure
+RestartSec=5
 
 [Install]
 WantedBy=multi-user.target

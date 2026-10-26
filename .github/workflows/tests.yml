@@ -4,26 +4,48 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements-dev.txt
-      - run: pytest -q
+      - run: ruff check app scripts tests --select E9,F
+      - run: pytest -q --cov=app --cov-report=term-missing --cov-fail-under=85
+      - run: pip-audit -r requirements.lock --no-deps --disable-pip
+
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.lock -r requirements-browser.txt
+      - run: python -m playwright install --with-deps chromium
+      - run: python scripts/ui_smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-evidence
+          path: test-results/
 
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build image
         run: docker build -t qtrace-demo .
       - name: Start container and check health
         run: |
-          docker run -d --name qtrace -p 8000:8000 -e RESET_ON_START=1 qtrace-demo
-          for i in $(seq 1 20); do curl -fs http://127.0.0.1:8000/api/meta && exit 0; sleep 1; done
+          docker run -d --name qtrace -p 127.0.0.1:8000:8000 -e QMS_MODE=demo qtrace-demo
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8000/api/health && exit 0; sleep 1; done
           docker logs qtrace; exit 1

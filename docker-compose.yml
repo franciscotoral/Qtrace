@@ -4,12 +4,23 @@ services:
     container_name: qtrace-demo
     restart: unless-stopped
     environment:
-      # Deja RESET_ON_START=1 para que cada reinicio vuelva a los datos de ejemplo.
-      RESET_ON_START: "1"
-      # Si lo rellenas, el botón "Reset demo data" exige esta cabecera (protege la demo pública).
+      # Explicit demo mode; restarting preserves records.
+      RESET_ON_START: "0"
+      QMS_MODE: "demo"
+      QMS_ALLOW_RESET: "0"
+      # Optional extra reset token; reset is disabled unless QMS_ALLOW_RESET=1.
       DEMO_RESET_TOKEN: ""
     volumes:
       - qtrace-data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    mem_limit: 512m
+    cpus: 1.0
     ports:
       - "127.0.0.1:8010:8000"   # solo accesible desde el propio servidor; el proxy (Caddy/nginx) publica el HTTPS
 

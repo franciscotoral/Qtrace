@@ -1,0 +1,16 @@
+services:
+  qtrace:
+    environment:
+      QMS_MODE: authenticated
+      QMS_SESSION_SECRET: ${QMS_SESSION_SECRET:?Set a strong session secret}
+      QMS_USERS_FILE: /run/secrets/qtrace_users
+      QMS_COOKIE_SECURE: "1"
+      QMS_PUBLIC_ORIGIN: ${QMS_PUBLIC_ORIGIN:?Set the public HTTPS origin}
+      QMS_ALLOW_RESET: "0"
+      RESET_ON_START: "0"
+    secrets:
+      - qtrace_users
+
+secrets:
+  qtrace_users:
+    file: ${QMS_USERS_FILE:?Set the account file path}
