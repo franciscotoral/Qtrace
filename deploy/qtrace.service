@@ -1,0 +1,17 @@
+# Alternativa sin Docker: systemd + entorno virtual.
+# sudo cp deploy/qtrace.service /etc/systemd/system/ && sudo systemctl enable --now qtrace
+[Unit]
+Description=QTrace quality demo
+After=network.target
+
+[Service]
+User=qtrace
+WorkingDirectory=/opt/qtrace
+Environment=QMS_DB=/opt/qtrace/data/qms.sqlite
+Environment=QMS_UPLOADS=/opt/qtrace/data/uploads
+Environment=RESET_ON_START=1
+ExecStart=/opt/qtrace/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8010 --proxy-headers
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

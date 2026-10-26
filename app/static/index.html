@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>QTrace · OL31 quality demo</title>
+<meta name="description" content="Quality traceability demo: requirements, ITPs, hold points, NCRs and handover files. Fictitious data.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d4a43'/%3E%3Cpath d='M7 22h18M9 22l3-12h8l3 12' stroke='%23f0b400' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="bar">
+  <div class="bar-in">
+    <a class="brand" href="#/dashboard"><span class="logo" aria-hidden="true"></span>QTrace<span class="brand-sub">OL31 demo</span></a>
+    <nav class="nav" aria-label="Main">
+      <a href="#/dashboard" data-nav="dashboard">Dashboard</a>
+      <a href="#/elements" data-nav="elements">Elements</a>
+      <a href="#/ncrs" data-nav="ncrs">NCRs</a>
+      <a href="#/requirements" data-nav="requirements">Requirements</a>
+      <a href="#/rig" data-nav="rig">Rig data</a>
+      <a href="#/log" data-nav="log">Log</a>
+    </nav>
+    <div class="who" role="group" aria-label="Demo user">
+      <span class="who-l">Acting as</span>
+      <button data-user="inspector">Inspector</button>
+      <button data-user="quality">Quality</button>
+      <button data-user="engineer">Engineer</button>
+    </div>
+  </div>
+</header>
+<div class="demo-strip">Demonstration with fictitious data · element codes, drawings and permit values are invented · Techne Soluciones</div>
+<main id="view" class="wrap" tabindex="-1"></main>
+<footer class="wrap foot">
+  <span>QTrace demo · FastAPI + SQLite</span>
+  <button class="link" id="reset">Reset demo data</button>
+</footer>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>

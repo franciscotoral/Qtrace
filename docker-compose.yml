@@ -1,0 +1,17 @@
+services:
+  qtrace:
+    build: .
+    container_name: qtrace-demo
+    restart: unless-stopped
+    environment:
+      # Deja RESET_ON_START=1 para que cada reinicio vuelva a los datos de ejemplo.
+      RESET_ON_START: "1"
+      # Si lo rellenas, el botón "Reset demo data" exige esta cabecera (protege la demo pública).
+      DEMO_RESET_TOKEN: ""
+    volumes:
+      - qtrace-data:/data
+    ports:
+      - "127.0.0.1:8010:8000"   # solo accesible desde el propio servidor; el proxy (Caddy/nginx) publica el HTTPS
+
+volumes:
+  qtrace-data:

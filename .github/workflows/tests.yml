@@ -1,0 +1,29 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t qtrace-demo .
+      - name: Start container and check health
+        run: |
+          docker run -d --name qtrace -p 8000:8000 -e RESET_ON_START=1 qtrace-demo
+          for i in $(seq 1 20); do curl -fs http://127.0.0.1:8000/api/meta && exit 0; sleep 1; done
+          docker logs qtrace; exit 1

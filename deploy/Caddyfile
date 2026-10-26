@@ -1,0 +1,14 @@
+# Caddy obtiene y renueva el certificado HTTPS automáticamente.
+# Requisito: un registro DNS A/AAAA de demo.technesoluciones.es apuntando a la IP del servidor.
+demo.technesoluciones.es {
+	encode gzip
+	request_body {
+		max_size 10MB
+	}
+	header {
+		X-Robots-Tag "noindex, nofollow"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Content-Type-Options "nosniff"
+	}
+	reverse_proxy 127.0.0.1:8010
+}
