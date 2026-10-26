@@ -11,6 +11,7 @@ let USER = "quality";
 try { USER = localStorage.getItem("qtrace-user") || "quality"; } catch (e) {}
 let META = null;
 let SESSION = null;
+let routeController = null;
 if (!["quality", "inspector", "engineer"].includes(USER)) USER = "quality";
 
 /* ---------------- API ---------------- */
@@ -18,9 +19,12 @@ async function api(path, opts = {}) {
   const headers = Object.assign({ "X-Demo-User": USER, "X-QTrace-Request": "1" }, opts.headers || {});
   let body = opts.body;
   if (body && !(body instanceof FormData)) { headers["Content-Type"] = "application/json"; body = JSON.stringify(body); }
-  const r = await fetch(path, { method: opts.method || (body ? "POST" : "GET"), headers, body });
+  const method = opts.method || (body ? "POST" : "GET");
+  const signal = method === "GET" ? routeController?.signal : undefined;
+  const r = await fetch(path, { method, headers, body, signal });
   let data = null;
   try { data = await r.json(); } catch (e) {}
+  if (signal?.aborted) throw new DOMException("Navigation superseded", "AbortError");
   if (!r.ok) {
     const detail = data?.detail;
     const message = typeof detail === "string" ? detail : Array.isArray(detail) ? detail.map(x => x.msg || String(x)).join("; ") : detail ? [detail.message, ...(detail.errors || [])].join("\n") : `Error ${r.status}`;
@@ -91,6 +95,8 @@ const routes = [
 ];
 async function route() {
   if (SESSION?.mode === "authenticated" && !SESSION.user) return showLogin();
+  routeController?.abort();
+  const controller = routeController = new AbortController();
   const h = location.hash || "#/dashboard";
   for (const [re, fn, nav] of routes) {
     const m = h.match(re);
@@ -98,10 +104,23 @@ async function route() {
       document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.nav === nav));
       $("#page-label").textContent = {dashboard:"Overview",elements:"Elements & inspections",ncrs:"Non-conformities",requirements:"Requirements",rig:"Production data",log:"Activity & audit",registers:"Project setup"}[nav];
       view.setAttribute("aria-busy", "true");
-      try { await fn(...m.slice(1)); enhanceTables(); }
-      catch (e) { view.innerHTML = `<div class="callout bad"><b>Could not load this page.</b><span>${esc(e.message)}</span></div>`; }
-      view.removeAttribute("aria-busy");
-      view.focus({preventScroll:true});
+      view.inert = true;
+      delete view.dataset.route;
+      try {
+        await fn(...m.slice(1));
+        if (controller.signal.aborted) return;
+        enhanceTables();
+        view.dataset.route = h;
+      } catch (e) {
+        if (controller.signal.aborted) return;
+        view.innerHTML = `<div class="callout bad"><b>Could not load this page.</b><span>${esc(e.message)}</span></div>`;
+      } finally {
+        if (!controller.signal.aborted) {
+          view.removeAttribute("aria-busy");
+          view.inert = false;
+          view.focus({preventScroll:true});
+        }
+      }
       return;
     }
   }

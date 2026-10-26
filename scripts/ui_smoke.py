@@ -9,7 +9,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright, expect
+from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "test-results"
@@ -76,6 +76,26 @@ def main():
                     page.screenshot(
                         path=OUTPUT / "dashboard-desktop.png", full_page=True
                     )
+                    # A slow previous view must never overwrite the destination form.
+                    page.evaluate("""async () => {
+                        const original = window.fetch;
+                        window.fetch = async (...args) => {
+                            const response = await original(...args);
+                            if (String(args[0]).includes('/api/dashboard'))
+                                await new Promise(resolve => setTimeout(resolve, 400));
+                            return response;
+                        };
+                        const pending = route();
+                        location.hash = '#/elements';
+                        await pending;
+                        window.fetch = original;
+                    }""")
+                    expect(page.locator("#view")).to_have_attribute(
+                        "data-route", "#/elements"
+                    )
+                    expect(
+                        page.get_by_role("heading", name="Elements", exact=True)
+                    ).to_be_visible()
                     for route, heading in [
                         ("elements", "Elements"),
                         ("requirements", "Requirements"),
@@ -160,6 +180,9 @@ def main():
                         page.get_by_role("button", name="Re-inspect", exact=True)
                     ).to_have_count(0)
                     page.goto(ncr_url)
+                    expect(page.locator("#view")).to_have_attribute(
+                        "data-route", "#" + ncr_url.split("#", 1)[1]
+                    )
                     page.locator("#f-verification").fill(
                         "Follow-up survey and subsequent pile checks confirm effectiveness"
                     )
