@@ -13,6 +13,7 @@ A working quality-traceability prototype for rail infrastructure, inspired by a 
 | Work restrictions | Server-enforced hold points and active NCR restrictions, including rig-data findings |
 | NCR decisions | Containment → engineering disposition and conditions → evidenced correction → acceptance inspection → evidenced effectiveness/closure |
 | Rig imports | Atomic CSV validation against a separately approved design baseline; conflicts cannot overwrite measurements |
+| Field monitoring | Registered LTE devices post readings with their own hashed bearer token; immutable telemetry, reporting sessions and battery-endurance view ([firmware](firmware/README.md)) |
 | Controlled records | Requirement/ITP draft revisions, independent approval in authenticated mode, elements and manual audit NCRs |
 | Evidence | Linked PDFs and validated images; incomplete records remain visibly incomplete |
 | Handover | Quality approval freezes a versioned ZIP with manifest, evidence and original imports, including SHA-256 hashes |
@@ -55,7 +56,7 @@ The purpose is to demonstrate how engineering judgment and programming can impro
 
 ## Stack and structure
 
-Python / FastAPI / SQLite; browser-native HTML, CSS and JavaScript; Docker with Caddy or nginx; optional systemd. Dependencies are pinned in `requirements.lock`; API documentation is at `/api/docs` (protected in authenticated mode).
+Python / FastAPI / SQLite; browser-native HTML, CSS and JavaScript; Docker with Caddy or nginx; optional systemd. Device firmware for the LilyGO T-SIM7672G-S3 lives in `firmware/`; `scripts/simulate_device.py` sends the same readings without hardware. Dependencies are pinned in `requirements.lock`; API documentation is at `/api/docs` (protected in authenticated mode).
 
 See [architecture](docs/ARCHITECTURE.md), [quality rules and KPI definitions](docs/QUALITY_RULES.md), [security boundaries](SECURITY.md), [deployment and recovery](docs/OPERATIONS.md), and [changes](docs/CHANGELOG.md).
 

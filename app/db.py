@@ -157,6 +157,9 @@ def connect():
 def reset(con):
     cur = con.cursor()
     for t in [
+        "telemetry",
+        "devices",
+        "monitoring_rules",
         "handovers",
         "evidence",
         "imports",

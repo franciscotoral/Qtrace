@@ -1,8 +1,8 @@
 """Additive, versioned migrations. Existing records never receive invented evidence."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-VERSION = 4
+VERSION = 5
 
 
 def migrate(con, demo=False):
@@ -117,4 +117,85 @@ def migrate(con, demo=False):
             "UPDATE itp_items SET check_kind='production_review' WHERE seq=3 AND itp_id IN (SELECT id FROM itps WHERE applies_to='kc_area')"
         )
         con.execute("PRAGMA user_version = 4")
+    if version < 5:
+        con.executescript("""
+        CREATE TABLE IF NOT EXISTS devices (
+          id TEXT PRIMARY KEY, name TEXT NOT NULL,
+          element_id INTEGER REFERENCES elements(id), hardware TEXT NOT NULL DEFAULT '',
+          report_interval_s INTEGER NOT NULL DEFAULT 300 CHECK(report_interval_s >= 60),
+          token_sha256 TEXT NOT NULL UNIQUE,
+          status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','retired')),
+          created_by TEXT NOT NULL, created_at TEXT NOT NULL, retired_at TEXT,
+          last_seen_at TEXT, last_seq INTEGER NOT NULL DEFAULT 0,
+          last_uptime_s INTEGER NOT NULL DEFAULT 0, boot_count INTEGER NOT NULL DEFAULT 0,
+          last_boot_id TEXT
+        );
+        CREATE TABLE IF NOT EXISTS telemetry (
+          id INTEGER PRIMARY KEY, device_id TEXT NOT NULL REFERENCES devices(id),
+          boot INTEGER NOT NULL, received_at TEXT NOT NULL,
+          seq INTEGER NOT NULL, uptime_s INTEGER NOT NULL,
+          bat_mv INTEGER, modem_mv INTEGER, csq INTEGER,
+          surface_c REAL, air_c REAL, rh_pct REAL, dew_point_c REAL,
+          UNIQUE(device_id, boot, seq)
+        );
+        CREATE TABLE IF NOT EXISTS monitoring_rules (
+          id INTEGER PRIMARY KEY, element_id INTEGER NOT NULL REFERENCES elements(id),
+          revision TEXT NOT NULL, metric TEXT NOT NULL, min_value REAL, max_value REAL,
+          sustain_minutes INTEGER NOT NULL DEFAULT 15, reference TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'draft', created_by TEXT NOT NULL,
+          approved_by TEXT, approved_at TEXT, UNIQUE(element_id, metric, revision)
+        );
+        CREATE INDEX IF NOT EXISTS idx_telemetry_device_time ON telemetry(device_id, received_at);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_rule_approved ON monitoring_rules(element_id, metric) WHERE status='approved';
+        """)
+        if demo and not con.execute("SELECT 1 FROM devices").fetchone():
+            seed_demo_device(con)
+        con.execute("PRAGMA user_version = 5")
     con.commit()
+
+
+def seed_demo_device(con):
+    """A fictitious, already finished battery test: synthetic readings only."""
+    import secrets
+
+    from .telemetry import token_digest
+
+    end = datetime.now(timezone.utc) - timedelta(hours=3)
+    count = 27 * 12  # 27 h at five-minute intervals
+    start = end - timedelta(minutes=5 * (count - 1))
+    con.execute(
+        "INSERT INTO devices(id,name,hardware,report_interval_s,token_sha256,status,created_by,created_at,last_seen_at,last_seq,last_uptime_s,boot_count) VALUES (?,?,?,?,?,'active','demo:quality',?,?,?,?,1)",
+        (
+            "demo-tsim-01",
+            "Demo battery test (fictitious)",
+            "T-SIM7672G-S3 · LiPo 2600 mAh",
+            300,
+            token_digest(secrets.token_urlsafe(32)),
+            (start - timedelta(minutes=10)).isoformat(timespec="microseconds"),
+            end.isoformat(timespec="microseconds"),
+            count,
+            (count - 1) * 300 + 25,
+        ),
+    )
+    rows = []
+    for i in range(count):
+        f = i / (count - 1)
+        # Plateau followed by the usual LiPo knee near the end of discharge.
+        volts = 4.17 - 0.38 * f - 0.42 * max(0.0, f - 0.85) / 0.15
+        ts = start + timedelta(minutes=5 * i)
+        rows.append(
+            (
+                "demo-tsim-01",
+                1,
+                ts.isoformat(timespec="microseconds"),
+                i + 1,
+                i * 300 + 25,
+                round(volts * 1000),
+                round(volts * 1000) + 4,
+                22 + (i % 4),
+            )
+        )
+    con.executemany(
+        "INSERT INTO telemetry(device_id,boot,received_at,seq,uptime_s,bat_mv,modem_mv,csq) VALUES (?,?,?,?,?,?,?,?)",
+        rows,
+    )

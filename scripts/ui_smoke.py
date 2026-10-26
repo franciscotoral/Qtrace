@@ -101,6 +101,7 @@ def main():
                         ("requirements", "Requirements"),
                         ("registers", "Project setup"),
                         ("log", "Activity log"),
+                        ("monitoring", "Field monitoring"),
                     ]:
                         page.goto(base + "/#/" + route)
                         expect(
@@ -108,6 +109,13 @@ def main():
                                 "heading", name=heading, exact=route != "requirements"
                             )
                         ).to_be_visible()
+                    page.goto(base + "/#/device/demo-tsim-01")
+                    expect(
+                        page.get_by_role(
+                            "heading", name="Demo battery test (fictitious)"
+                        )
+                    ).to_be_visible()
+                    expect(page.locator(".chart svg")).to_be_visible()
                     page.goto(base + "/#/element/3")
                     expect(
                         page.get_by_role(
@@ -222,6 +230,8 @@ def main():
                         "requirements",
                         "rig",
                         "registers",
+                        "monitoring",
+                        "device/demo-tsim-01",
                     ]:
                         page.goto(base + "/#/" + route)
                         expect(page.locator("#view h1")).to_be_visible()
@@ -236,7 +246,7 @@ def main():
                     assert not errors, errors
                     browser.close()
                 print(
-                    "Browser workflow passed: NCR lifecycle, evidence, rig import, audit, desktop and six mobile routes."
+                    "Browser workflow passed: NCR lifecycle, evidence, rig import, audit, monitoring, desktop and eight mobile routes."
                 )
             finally:
                 server.terminate()

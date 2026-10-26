@@ -25,6 +25,22 @@ Releasing a product and verifying a corrective action are separate decisions. A 
 - Depth and binder are process checks, not substitutes for field strength testing, calibration or settlement monitoring. The major/minor classification remains a demonstration rule (depth shortfall >0.5 m or binder <85%). A real pilot requires approved classification rules.
 - A conflicting measurement is not overwritten. A formal measurement-amendment workflow is still a future extension; retain the original record and resolve the discrepancy through the project's approved process.
 
+## Field devices and telemetry
+
+Phase 1 records device health (battery voltage, signal, uptime). It informs operations and does not accept or reject work.
+
+- Quality or Engineering registers a device with a unique identifier, optional element and expected report interval (60 s–24 h). A random token is shown once; QTrace keeps only its SHA-256. Rotating issues a new token and invalidates the old one. Retiring is permanent and stops ingestion. Each of these actions is an audit event.
+- Ingest accepts JSON readings up to 4 KB with `Authorization: Bearer <token>` (or a `token` field for modem firmware without custom headers; both must agree if both are sent). The server timestamp (UTC) is authoritative; the device clock is not used.
+- Plausibility limits reject the whole reading: battery 2000–5000 mV (0 means not measured), CSQ 0–31 or 99, surface −40…125 °C, air −40…85 °C, humidity 0–100 %. Non-finite numbers and unknown fields are rejected.
+- A reporting session starts when the random `boot_id` changes, or, for firmware without it, when both uptime and sequence decrease. Session starts are audit events. A repeated sequence number in the current session is acknowledged as a duplicate without storing it; an older missing number arriving late is rejected. Readings closer than 30 s (`QMS_TELEMETRY_MIN_INTERVAL_S`) are refused.
+- Readings are immutable and never edited or deleted through the API.
+- Status: *reporting* if the last reading is within 2.4 × the interval, otherwise *no recent data*. Missed reports count gaps longer than two intervals. For a battery endurance test, the duration of the last session is the result.
+- Battery % is interpolated from a generic LiPo open-circuit curve and the drain rate uses the last two hours; both are estimates, not fuel-gauge measurements.
+
+### Phase 2 design (schema prepared, not yet active)
+
+`monitoring_rules` holds revisioned limits per element and metric, approved independently like design baselines. Dew point is computed on the server (Magnus, a = 17.62, b = 243.12 °C) when air temperature and humidity are sent; the steel-coating margin is surface temperature minus dew point (ISO 8502-4 practice: at least 3 °C). Planned behaviour: a metric outside an approved rule for its sustain time opens one blocking `sensor_data` NCR on the monitored activity; data gaps during a monitored activity count as missing evidence; readings are never re-evaluated against later rules; handover packages include the period's readings and excursions with SHA-256. Sensor calibration and metrological traceability remain the project's responsibility.
+
 ## Evidence and delivery
 
 Evidence can be a PDF or an actual decoded JPEG/PNG/WebP image. Images are normalized to JPEG without client metadata. Limits: 8 MB per file, 20 million image pixels, 10 MB total HTTP request.

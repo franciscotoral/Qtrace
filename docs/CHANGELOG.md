@@ -1,5 +1,14 @@
 # Change log
 
+## Candidate: field device telemetry, phase 1 (2026-10-26)
+
+- Schema v5 (additive): device registry, immutable telemetry and prepared monitoring rules.
+- Device registration, one-time tokens stored as SHA-256, rotation and retirement with audit events.
+- `POST /api/telemetry/ingest`: bearer-token authentication, 4 KB limit, plausibility checks, reporting sessions by boot identifier, idempotent duplicates, per-device rate limit and server-side dew point.
+- Monitoring workspace: device list, registration, battery-endurance page with a self-hosted SVG chart (no CDN) and firmware settings.
+- T-SIM7672G-S3 battery-test firmware, field notes and a device simulator; fictitious finished battery test in demo data.
+- Validation errors with NaN/Infinity now return 422 instead of failing to serialize.
+
 ## Candidate: controlled quality workspace (2026-10-26)
 
 - Responsive sidebar workspace, keyboard-accessible records, table search, evidence status, login, project setup and paginated audit history.
