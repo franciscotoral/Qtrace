@@ -51,7 +51,7 @@ const ITEM_STATE = {
   passed: "Released", pending: "Ready to inspect", reinspect: "Ready for re-inspection",
   awaiting_action: "Awaiting corrective work", awaiting_disposition: "Awaiting engineering disposition", blocked: "Blocked",
 };
-const PT = { H: "Hold point · Stoppunkt", W: "Witness point · Bevakningspunkt", R: "Review · Granskning" };
+const PT = { H: "Hold point", W: "Witness point", R: "Review" };
 const SRC = { inspection: "Inspection", rig_data: "Rig data", audit: "Audit" };
 const chip = (st) => `<span class="chip c-${st}">${esc(STATUS[st][0])}</span>`;
 const sev = (s) => `<span class="chip c-${s}">${esc(s)}</span>`;
@@ -146,7 +146,7 @@ async function dashboard() {
   });
   const pipeCol = { open: "bad", contained: "signal", dispositioned: "info", action: "spruce", closed: "ok" };
   view.innerHTML = `
-  <div class="head"><div><span class="eyebrow">OL31 Vagnhärad · quality status</span><h1>Quality dashboard</h1></div>
+  <div class="head"><div><span class="eyebrow">Civil infrastructure · quality status</span><h1>Quality dashboard</h1></div>
     <span class="muted small mono">${esc(META.today)}</span></div>
   <div class="overview-note"><span class="eyebrow">QUALITY AT A GLANCE</span><p>Follow the evidence. Resolve deviations. Release work with confidence.</p><a class="btn sm" href="#/ncrs">Review non-conformities →</a></div>
   <div class="kpis">
@@ -165,14 +165,14 @@ async function dashboard() {
       <div class="pipe">${STEPS.map((s) => `<div style="background:var(--${pipeCol[s]}-soft, var(--sunk));color:var(--${pipeCol[s] === "signal" ? "signal-ink" : pipeCol[s]})"><b>${d.by_status[s] || 0}</b><span>${esc(STATUS[s][0])}</span></div>`).join("")}</div>
     </section>
     <section class="panel">
-      <div class="panel-h"><h2>Hold points waiting <span class="sv">Stoppunkter</span></h2></div>
+      <div class="panel-h"><h2>Hold points waiting</h2></div>
       ${d.hold_waiting.length ? `<div class="stack">${d.hold_waiting.map((h) => `<a class="mini" href="#/element/${h.element_id}"><span class="row" style="justify-content:space-between"><b class="mono">${esc(h.element)}</b>${h.state === "awaiting_disposition" ? '<span class="chip c-open">NCR open</span>' : '<span class="chip c-contained">to inspect</span>'}</span><span>${esc(h.activity)}</span></a>`).join("")}</div>` : '<p class="empty">No hold points waiting.</p>'}
       ${d.overdue.length ? `<div class="callout bad"><b>Overdue</b>${d.overdue.map((n) => `<a href="#/ncr/${n.id}">${esc(n.code)} · ${esc(n.title)} (due ${esc(n.due_date)})</a>`).join("")}</div>` : ""}
     </section>
   </div>
   <div class="grid g2">
     <section class="panel">
-      <div class="panel-h"><h2>Handover readiness <span class="sv">Relationshandlingar</span></h2><a href="#/elements" class="small">All elements</a></div>
+      <div class="panel-h"><h2>Handover readiness</h2><a href="#/elements" class="small">All elements</a></div>
       <div class="tbl"><table><thead><tr><th>Element</th><th>Package</th><th>ITP released</th><th>Open NCRs</th></tr></thead><tbody>
       ${d.elements.map((e) => `<tr class="click" data-href="#/element/${e.id}"><td><b class="mono">${esc(e.code)}</b><br><span class="small muted">${esc(e.name)}</span></td><td class="small">${esc(e.package)}</td><td><div class="row" style="flex-wrap:nowrap">${pbar(e.completeness, e.handover_ready)}<span class="mono small">${e.completeness}%</span></div></td><td class="num">${e.open_ncrs || "–"}</td></tr>`).join("")}
       </tbody></table></div>
@@ -209,11 +209,11 @@ async function element(id) {
   const u = META.users[USER];
   view.innerHTML = `
   <div class="head"><div><span class="eyebrow">${esc(e.package)} · ${esc(e.chainage)}</span><h1><span class="mono">${esc(e.code)}</span> ${esc(e.name.split("–").slice(1).join("–") || e.name)}</h1>
-    <span class="muted small">${esc(e.itp_code)} rev ${esc(e.itp_rev)} · ${esc(e.itp_title)} <span class="sv">${esc(e.itp_title_sv)}</span></span></div>
+    <span class="muted small">${esc(e.itp_code)} rev ${esc(e.itp_rev)} · ${esc(e.itp_title)}</span></div>
     <div class="row"><a class="btn" href="/dossier/${e.id}" target="_blank" rel="noopener">Handover file ↗</a></div></div>
   <div class="grid g2">
     <section class="panel">
-      <div class="panel-h"><h2>Inspection and test plan <span class="sv">Kontrollplan</span></h2><span class="small muted">${e.passed}/${e.total} released</span></div>
+      <div class="panel-h"><h2>Inspection and test plan</h2><span class="small muted">${e.passed}/${e.total} released</span></div>
       <ol class="itp">${e.items.map((it) => itpItem(e, it, u)).join("")}</ol>
     </section>
     <aside class="grid" style="align-content:start">
@@ -224,7 +224,7 @@ async function element(id) {
           : `<p class="small muted">Handover requires every ITP item released and no open NCRs. ${e.open_ncrs} open NCR(s).</p>`}
       </section>
       <section class="panel">
-        <h2>NCRs on this element <span class="sv">Avvikelser</span></h2>
+        <h2>NCRs on this element</h2>
         ${e.ncrs.length ? `<div class="stack">${e.ncrs.map((n) => `<a class="mini" href="#/ncr/${n.id}"><span class="row" style="justify-content:space-between"><b class="mono">${esc(n.code)}</b>${chip(n.status)}</span><span>${esc(n.title)}</span></a>`).join("")}</div>` : '<p class="empty">None.</p>'}
       </section>
       ${e.kc ? `<section class="panel"><h2>Rig data</h2><p class="small">${e.kc.length} columns recorded · ${e.kc.filter((c) => !c.ok).length} out of tolerance</p><a class="btn sm" href="#/rig">Open rig data</a></section>` : ""}
@@ -243,7 +243,7 @@ function itpItem(e, it, u) {
   else if (it.state === "awaiting_disposition") action = `<div class="callout bad"><span><b>Work restricted.</b> Engineering disposition is required for <a href="#/ncr/${it.ncr.id}">${esc(it.ncr.code)}</a>.</span></div>`;
   else if (it.state === "pending" || it.state === "reinspect") action = `<div><button class="btn ${isNext ? "pri" : ""} sm" data-inspect="${it.id}">${it.state === "reinspect" ? "Re-inspect" : "Record inspection"}</button></div><div class="form" data-form="${it.id}" hidden></div>`;
   return `<li class="s-${it.state}${isNext ? " next" : ""}"><span class="node">${it.state === "passed" ? "✓" : it.seq}</span>
-    <div class="itp-card"><div class="itp-top"><div><h3>${esc(it.activity)} <span class="sv">${esc(it.activity_sv)}</span></h3>
+    <div class="itp-card"><div class="itp-top"><div><h3>${esc(it.activity)}</h3>
       <div class="small muted">${esc(it.check_text)} · <b>Criteria:</b> ${esc(it.criteria)}</div>
       <div class="small muted">Evidence: ${esc(it.evidence)}${it.req_code ? ` · <a href="#/req/${it.requirement_id}">${esc(it.req_code)}</a>` : ""}</div></div>
       <div class="row">${pt(it.point_type)}<span class="small">${esc(ITEM_STATE[it.state])}</span></div></div>
@@ -277,6 +277,7 @@ function wireInspect(e) {
     }));
     f.querySelector("[data-cancel]").addEventListener("click", () => { f.hidden = true; b.hidden = false; });
     f.querySelector("[data-save]").addEventListener("click", async (ev) => {
+      const submittedRoute = location.hash;
       const fd = new FormData();
       fd.append("element_id", e.id); fd.append("itp_item_id", id); fd.append("result", result);
       fd.append("notes", f.querySelector(`#n-${id}`).value);
@@ -287,6 +288,7 @@ function wireInspect(e) {
         const evidence = f.querySelector(`#ev-${id}`).files[0];
         if (evidence) fd.append("evidence_id", await uploadEvidence(evidence, e.id, id));
         const r = await api("/api/inspections", { body: fd });
+        if (location.hash !== submittedRoute) return;
         if (r.ncr) { toast(`Inspection failed – ${r.ncr.code} raised automatically`); location.hash = `#/ncr/${r.ncr.id}`; }
         else { toast(it.point_type === "H" ? "Hold point released" : "Inspection recorded"); route(); }
       } catch (err) { toast(err.message, true); ev.target.disabled = false; }
@@ -299,7 +301,7 @@ async function ncrs() {
   const list = await api("/api/ncrs");
   const today = META.today;
   view.innerHTML = `
-  <div class="head"><div><span class="eyebrow">Non-conformity register</span><h1>NCRs <span class="sv">Avvikelser</span></h1></div>
+  <div class="head"><div><span class="eyebrow">Non-conformity register</span><h1>NCRs</h1></div>
     <div class="row small muted">${list.filter((n) => n.status !== "closed").length} open · ${list.length} total</div></div>
   <section class="panel"><div class="tbl"><table><thead><tr><th>Code</th><th>Title</th><th>Element</th><th>Source</th><th>Severity</th><th>Status</th><th>Due</th></tr></thead><tbody>
   ${list.map((n) => {
@@ -317,13 +319,13 @@ async function ncr(id) {
   const n = await api(`/api/ncrs/${id}`);
   const idx = STEPS.indexOf(n.status);
   const late = n.status !== "closed" && n.due_date < META.today;
-  const done = (label, val, sv) => (val ? `<div><dt>${label}${sv ? ` <span class="sv">${sv}</span>` : ""}</dt><dd class="pre">${esc(val)}</dd></div>` : "");
+  const done = (label, val, sv) => (val ? `<div><dt>${label}</dt><dd class="pre">${esc(val)}</dd></div>` : "");
   view.innerHTML = `
   <div class="head"><div><span class="eyebrow">${esc(SRC[n.source])} · raised by ${esc(n.raised_by)} · ${esc(fmtDT(n.created_at))}</span>
     <h1><span class="mono">${esc(n.code)}</span> ${esc(n.title)}</h1>
     <div class="row">${chip(n.status)}${sev(n.severity)}<span class="small ${late ? "" : "muted"}" style="${late ? "color:var(--bad);font-weight:700" : ""}">${n.status === "closed" ? "Closed " + esc(fmtDT(n.closed_at)) : "Due " + esc(n.due_date) + (late ? " · overdue" : "")}</span></div></div>
     <a class="btn" href="#/ncrs">All NCRs</a></div>
-  <ol class="stepper">${STEPS.map((s, i) => `<li class="${i < idx || n.status === "closed" ? "done" : i === idx ? "cur" : ""}">${esc(STATUS[s][0])}<small class="sv">${esc(STATUS[s][1])}</small></li>`).join("")}</ol>
+  <ol class="stepper">${STEPS.map((s, i) => `<li class="${i < idx || n.status === "closed" ? "done" : i === idx ? "cur" : ""}">${esc(STATUS[s][0])}</li>`).join("")}</ol>
   <div class="grid g2">
     <section class="panel">
       <h2>What happened</h2>
@@ -414,7 +416,7 @@ function wireNcrForm(n) {
 async function requirements() {
   const list = await api("/api/requirements");
   view.innerHTML = `
-  <div class="head"><div><span class="eyebrow">Single register of contract, design, permit and standard requirements</span><h1>Requirements <span class="sv">Kravregister</span></h1></div></div>
+  <div class="head"><div><span class="eyebrow">Single register of contract, design, permit and standard requirements</span><h1>Requirements</h1></div></div>
   <section class="panel"><div class="tbl"><table><thead><tr><th>Code</th><th>Source</th><th>Requirement</th><th>Verification</th><th>ITP items</th><th>NCRs</th></tr></thead><tbody>
   ${list.map((r) => `<tr class="click" data-href="#/req/${r.id}"><td class="mono"><b>${esc(r.code)}</b></td><td><span class="chip c-minor">${esc(r.source)}</span></td><td><b>${esc(r.title)}</b><br><span class="small muted">${esc(r.reference)}</span></td><td class="small">${esc(r.verification)}</td><td class="num">${r.itp_items || '<span style="color:var(--bad)">0</span>'}</td><td class="num">${r.ncrs}${r.open_ncrs ? ` <span class="chip c-open">${r.open_ncrs} open</span>` : ""}</td></tr>`).join("")}
   </tbody></table></div>
@@ -427,7 +429,7 @@ async function req(id) {
   const r = d.requirement;
   const stateChip = (s) => ({ passed: '<span class="chip c-closed">released</span>', blocked: '<span class="chip c-minor">blocked</span>', awaiting_disposition: '<span class="chip c-open">failed</span>' }[s] || '<span class="chip c-contained">to inspect</span>');
   view.innerHTML = `
-  <div class="head"><div><span class="eyebrow">Traceability · Spårbarhet</span><h1><span class="mono">${esc(r.code)}</span> ${esc(r.title)}</h1></div><a class="btn" href="#/requirements">Register</a></div>
+  <div class="head"><div><span class="eyebrow">Requirements traceability</span><h1><span class="mono">${esc(r.code)}</span> ${esc(r.title)}</h1></div><a class="btn" href="#/requirements">Register</a></div>
   <div class="chain">
     <section class="panel"><span class="eyebrow">Requirement · ${esc(r.source)}</span><p>${esc(r.text)}</p>
       <dl class="kv small"><dt>Reference</dt><dd>${esc(r.reference)}</dd><dt>Owner</dt><dd>${esc(r.owner)}</dd><dt>Verified by</dt><dd>${esc(r.verification)}</dd></dl></section>
@@ -451,7 +453,7 @@ async function rig() {
   const cols = e.kc;
   const t = approved ? {depth_m:approved.depth_tolerance,binder_ratio:approved.binder_ratio} : META.kc_tolerances;
   view.innerHTML = `
-  <div class="head"><div><span class="eyebrow">Lime-cement columns · Kalkcementpelare</span><h1>Rig data check</h1>
+  <div class="head"><div><span class="eyebrow">Ground improvement · Lime-cement columns</span><h1>Rig data check</h1>
     <span class="muted small">Each column is checked against the design: depth ≥ design − ${t.depth_m.toFixed(2)} m, binder ≥ ${Math.round(t.binder_ratio * 100)} % of design. Columns outside tolerance raise an NCR automatically.</span></div></div>
   <div class="grid g2">
     <section class="panel">
@@ -530,7 +532,7 @@ async function boot() {
   $(".who").hidden = SESSION.mode !== "demo";
   $("#signout").hidden = SESSION.mode === "demo";
   $("#reset").hidden = !META.reset_enabled;
-  $("#mode-banner").textContent = SESSION.mode === "demo" ? "DEMONSTRATION · Fictitious project data and simulated approvals" : "AUTHENTICATED WORKSPACE · Named approvals and controlled evidence";
+  $("#mode-banner").textContent = SESSION.mode === "demo" ? "INDEPENDENT DEMO · Synthetic seed data and simulated approvals · No project or company affiliation" : "AUTHENTICATED WORKSPACE · Named approvals and controlled evidence";
   $("#session-label").textContent = SESSION.mode === "demo" ? "Demo workspace" : SESSION.user.name;
   paintUser();
   route();

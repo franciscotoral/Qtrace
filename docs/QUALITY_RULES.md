@@ -1,6 +1,6 @@
 # Quality decisions and acceptance criteria
 
-QTrace is a prototype, not a certified QMS or a statement of compliance with the OL31 contract. All seeded engineering references and limits are fictitious.
+QTrace is a prototype, not a certified QMS or a statement of compliance with any real project contract. All seeded engineering references and limits are fictitious.
 
 ## Inspection and NCR decisions
 

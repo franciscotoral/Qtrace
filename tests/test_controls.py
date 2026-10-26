@@ -302,7 +302,9 @@ def test_design_revisions_require_engineering_approval(client):
 
 def test_handover_requires_evidence_and_freezes_verifiable_package(client):
     eid = next(
-        e["id"] for e in client.get("/api/elements").json() if e["code"] == "VG-BR07-P3"
+        e["id"]
+        for e in client.get("/api/elements").json()
+        if e["code"] == "DEMO-BR07-P3"
     )
     assert client.post(f"/api/elements/{eid}/handover").status_code == 409
     state = client.get(f"/api/elements/{eid}").json()
@@ -612,3 +614,30 @@ def test_backup_rejects_tampered_archive(tmp_path):
     with pytest.raises(ValueError, match="checksum"):
         restore(archive, destination)
     assert not destination.exists()
+
+
+def test_generic_demo_public_records(client):
+    forbidden = (
+        "ol31",
+        "vagnh",
+        "tullgarn",
+        "trosaån",
+        "hölö",
+        "hochtief",
+        "trafikverket",
+        "vg-",
+    )
+    paths = [
+        "/",
+        "/api/meta",
+        "/api/elements",
+        "/api/requirements",
+        "/api/events",
+        "/api/ncrs",
+    ]
+    for element in client.get("/api/elements").json():
+        paths.extend([f"/api/elements/{element['id']}", f"/dossier/{element['id']}"])
+    for path in paths:
+        response = client.get(path)
+        assert response.status_code == 200
+        assert not any(term in response.text.lower() for term in forbidden), path

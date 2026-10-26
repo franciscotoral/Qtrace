@@ -674,7 +674,7 @@ def dossier(eid: int, con=Depends(get_con, scope="function")):
             or '<span class="missing">No record</span>'
         )
         rows_html.append(
-            f"<tr><td>{it['seq']}</td><td><b>{h(it['activity'])}</b><br><i>{h(it['activity_sv'])}</i></td><td>{pt[it['point_type']]}</td>"
+            f"<tr><td>{it['seq']}</td><td><b>{h(it['activity'])}</b></td><td>{pt[it['point_type']]}</td>"
             f"<td>{h(it['req_code'] or '–')}</td><td>{h(it['evidence'])}</td><td>{hist}</td>"
             f'<td class="st {"ok" if last and last["result"] == "pass" else "no"}">{"✔" if last and last["result"] == "pass" else "✗"}</td></tr>'
         )
@@ -709,8 +709,8 @@ th{{background:#eef3f1;font-size:12px;text-transform:uppercase;letter-spacing:.0
 .st.ok{{color:#1f7a4d;font-weight:700}} .st.no{{color:#b3261e;font-weight:700}} .missing{{color:#8a8a8a}} i{{color:#566562}}
 .status{{font-size:16px;font-weight:700;margin:12px 0}} @media print{{.noprint{{display:none}} body{{margin:0}}}}
 </style></head><body>
-<p class="demo">DEMO – fictitious data · Techne QTrace</p>
-<h1>Element quality file · Relationshandling</h1>
+<p class="demo">{("Independent demo · Synthetic seed data · Simulated approvals · No project or company affiliation" if demo_mode() else "QTrace · Controlled quality records")}</p>
+<h1>Element quality file</h1>
 <p><b>{h(e["code"])}</b> – {h(e["name"])}<br>{h(e["package"])} · {h(e["chainage"])} · {h(e["itp_code"])} rev {h(e["itp_rev"])} ({h(e["itp_title"])})</p>
 <p class="status">{h(status)} · {e["completeness"]} %</p>
 <p class="noprint"><button id="print">Print / save as PDF</button><script src="/print.js"></script></p>

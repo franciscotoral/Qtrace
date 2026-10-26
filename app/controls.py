@@ -238,6 +238,9 @@ def handover(eid: int, con=Depends(get_con, scope="function"), user=Depends(get_
     ).fetchone()[0]
     identifier = uuid.uuid4().hex
     manifest = {
+        "notice": "Independent demo. Synthetic seed data; simulated approvals. No project or company affiliation."
+        if demo_mode()
+        else "QTrace controlled quality records.",
         "package_id": identifier,
         "revision": revision,
         "approved_at": now_iso(),
@@ -301,7 +304,7 @@ def handover(eid: int, con=Depends(get_con, scope="function"), user=Depends(get_
         )
         archive.writestr(
             "index.html",
-            f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Quality handover</title><style>body{{font:14px/1.6 system-ui;margin:36px auto;padding:0 20px;max-width:1100px;color:#183c30}}table{{border-collapse:collapse;width:100%;font-size:12px}}td,th{{border:1px solid #ccd8d0;padding:8px;text-align:left}}li{{overflow-wrap:anywhere;margin:12px 0}}h1{{font-size:28px}}@media print{{body{{margin:0}}}}</style></head><body><h1>{html.escape(state["code"])} · revision {revision}</h1><p>Approved by {html.escape(user["username"])}. {manifest["approved_at"]}. Mode: {manifest["mode"]}.</p><p>{html.escape(state["itp_code"])} revision {html.escape(state["itp_rev"])}</p><h2>Accepted inspection records</h2><table><tr><th>Step</th><th>Activity</th><th>Criteria</th><th>Requirement</th><th>Inspector</th><th>Acceptance notes</th></tr>{inspection_rows}</table><h2>Closed non-conformities</h2><table><tr><th>Code</th><th>Finding</th><th>Disposition</th><th>Correction</th><th>Verification</th></tr>{ncr_rows}</table><h2>Evidence and original imports</h2><ul>{links}</ul><p>Complete requirements, history, NCRs and design revisions: <a href="manifest.json">manifest.json</a></p></body></html>',
+            f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Quality handover</title><style>body{{font:14px/1.6 system-ui;margin:36px auto;padding:0 20px;max-width:1100px;color:#183c30}}table{{border-collapse:collapse;width:100%;font-size:12px}}td,th{{border:1px solid #ccd8d0;padding:8px;text-align:left}}li{{overflow-wrap:anywhere;margin:12px 0}}h1{{font-size:28px}}@media print{{body{{margin:0}}}}</style></head><body><p>{html.escape(manifest["notice"])}</p><h1>{html.escape(state["code"])} · revision {revision}</h1><p>Approved by {html.escape(user["username"])}. {manifest["approved_at"]}. Mode: {manifest["mode"]}.</p><p>{html.escape(state["itp_code"])} revision {html.escape(state["itp_rev"])}</p><h2>Accepted inspection records</h2><table><tr><th>Step</th><th>Activity</th><th>Criteria</th><th>Requirement</th><th>Inspector</th><th>Acceptance notes</th></tr>{inspection_rows}</table><h2>Closed non-conformities</h2><table><tr><th>Code</th><th>Finding</th><th>Disposition</th><th>Correction</th><th>Verification</th></tr>{ncr_rows}</table><h2>Evidence and original imports</h2><ul>{links}</ul><p>Complete requirements, history, NCRs and design revisions: <a href="manifest.json">manifest.json</a></p></body></html>',
         )
     package = buffer.getvalue()
     sha = hashlib.sha256(package).hexdigest()
@@ -325,7 +328,13 @@ def handover(eid: int, con=Depends(get_con, scope="function"), user=Depends(get_
         eid,
         "approved",
         f"Handover revision {revision}",
-        {"package_id": identifier, "sha256": sha},
+        {
+            "notice": "Independent demo. Synthetic seed data; simulated approvals. No project or company affiliation."
+            if demo_mode()
+            else "QTrace controlled quality records.",
+            "package_id": identifier,
+            "sha256": sha,
+        },
     )
     return {"id": identifier, "revision": revision, "sha256": sha}
 

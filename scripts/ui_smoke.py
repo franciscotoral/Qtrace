@@ -114,6 +114,9 @@ def main():
                             "heading", name="Inspection and test plan", exact=False
                         )
                     ).to_be_visible()
+                    page.screenshot(
+                        path=OUTPUT / "hold-point-desktop.png", full_page=True
+                    )
                     page.get_by_role("button", name="Record inspection").first.click()
                     page.get_by_role("button", name="Fail", exact=True).click()
                     page.locator('textarea[id^="n-"]').fill(
@@ -175,7 +178,15 @@ def main():
                             "buffer": PDF,
                         }
                     )
-                    page.get_by_role("button", name="Save inspection").click()
+                    with page.expect_response(
+                        lambda response: response.url.endswith("/api/inspections")
+                        and response.request.method == "POST"
+                    ) as saved:
+                        page.get_by_role("button", name="Save inspection").click()
+                    assert saved.value.status == 200
+                    expect(page.locator("#view")).to_have_attribute(
+                        "data-route", "#/element/3"
+                    )
                     expect(
                         page.get_by_role("button", name="Re-inspect", exact=True)
                     ).to_have_count(0)
@@ -208,6 +219,15 @@ def main():
                     )
                     expect(page.locator("#kcres")).to_contain_text("3 out of tolerance")
                     page.screenshot(path=OUTPUT / "rig-desktop.png", full_page=True)
+                    page.goto(base + "/#/req/2")
+                    expect(
+                        page.get_by_role(
+                            "heading", name="R-002 Concrete cover, foundations"
+                        )
+                    ).to_be_visible()
+                    page.screenshot(
+                        path=OUTPUT / "traceability-desktop.png", full_page=True
+                    )
                     page.goto(base + "/#/log")
                     page.get_by_role("button", name="Verify audit chain").click()
                     expect(page.locator("#audit-result")).to_contain_text(

@@ -1,8 +1,8 @@
 # QTrace · evidence-led quality management
 
-A working quality-traceability prototype for rail infrastructure, inspired by a project such as OL31 Vagnhärad. It connects requirements, inspection plans, field decisions, non-conformities and delivery evidence.
+An independent quality-traceability prototype for large civil engineering infrastructure: bridges, tunnels, foundations and ground improvement. It connects requirements, inspection plans, field decisions, non-conformities and delivery evidence.
 
-> All seeded project data, drawing references, tolerances and approvals are fictitious. QTrace is not affiliated with HOCHTIEF or Trafikverket and is not a certified or production-approved QMS.
+> All seeded project data, drawing references, tolerances and approvals are fictitious. QTrace has no affiliation with any infrastructure project, client or contractor and is not a certified or production-approved QMS.
 
 ![Quality workspace](docs/screenshots/dashboard.png)
 
@@ -51,7 +51,7 @@ The base Compose file is also a demo, bound to loopback, with reset disabled. An
 4. Import the sample rig CSV: three deviations generate a blocking NCR. Explain that the approved baseline is independent of the import.
 5. Show evidence completeness and the distinction between a live dossier and an approved frozen handover.
 
-The purpose is to demonstrate how engineering judgment and programming can improve traceability and reduce manual reporting within a project's approved tools. It does not establish compliance with OL31 contractual limits.
+The purpose is to demonstrate how engineering judgment and programming can improve traceability and reduce manual reporting within a project's approved tools. Its illustrative limits do not establish compliance with any real project contract.
 
 ## Stack and structure
 
@@ -87,3 +87,7 @@ Local accounts are not enterprise SSO/MFA. The hash chain is not a qualified sig
 Francisco Toral · [Techne Soluciones](https://technesoluciones.es) · Quality management, CE marking and construction compliance.
 
 [MIT](LICENSE).
+
+## Public portfolio and existing demos
+
+See [generic demo upgrade](docs/GENERIC_DEMO.md) to switch an existing installation to fresh synthetic records without rewriting history. Review user-entered records and uploads before sharing publicly.

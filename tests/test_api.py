@@ -11,7 +11,7 @@ def as_(user):
 
 def p4(client):
     els = client.get("/api/elements").json()
-    return next(e for e in els if e["code"] == "VG-BR07-P4")
+    return next(e for e in els if e["code"] == "DEMO-BR07-P4")
 
 
 def item(element, seq):
@@ -80,7 +80,7 @@ def test_ncr_workflow_enforces_roles_and_unlocks_reinspection(client):
 def test_failed_inspection_requires_notes_and_raises_ncr(client):
     els = client.get("/api/elements").json()
     a1 = client.get(
-        f"/api/elements/{next(e for e in els if e['code'] == 'VG-BR03-A1')['id']}"
+        f"/api/elements/{next(e for e in els if e['code'] == 'DEMO-BR03-A1')['id']}"
     ).json()
     nxt = item(a1, 3)
     base = {"element_id": a1["id"], "itp_item_id": nxt["id"], "result": "fail"}
@@ -118,4 +118,5 @@ def test_rig_data_import_flags_out_of_tolerance_columns(client):
 
 def test_dossier_renders(client):
     r = client.get(f"/dossier/{p4(client)['id']}")
-    assert r.status_code == 200 and "Relationshandling" in r.text
+    assert r.status_code == 200 and "Element quality file" in r.text
+    assert "No project or company affiliation" in r.text

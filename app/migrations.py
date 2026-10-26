@@ -80,7 +80,7 @@ def migrate(con, demo=False):
                 "SELECT id FROM elements WHERE type='kc_area'"
             ).fetchall():
                 cur = con.execute(
-                    "INSERT INTO design_revisions(element_id,revision,reference,status,created_by,approved_by,approved_at) VALUES (?,'DEMO-A','Fictitious approved design VG-GI-11','approved','demo:engineer','demo:engineer',?)",
+                    "INSERT INTO design_revisions(element_id,revision,reference,status,created_by,approved_by,approved_at) VALUES (?,'DEMO-A','Fictitious approved design DEMO-GI-11','approved','demo:engineer','demo:engineer',?)",
                     (element[0], datetime.now(timezone.utc).isoformat()),
                 )
                 con.executemany(

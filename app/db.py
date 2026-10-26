@@ -1,4 +1,4 @@
-"""SQLite schema and demo seed for the OL31 quality traceability demo.
+"""SQLite schema and demo seed for the civil infrastructure quality traceability demo.
 
 All project data here is FICTITIOUS demo data. Element codes, drawing
 references and permit values are invented for demonstration purposes.
@@ -121,20 +121,20 @@ CREATE TABLE IF NOT EXISTS events (
 );
 """
 
-# Demo users (fictitious, except the Quality Officer who presents the demo)
+# Synthetic role identities; none represent real people or approvals.
 USERS = {
     "inspector": {
-        "name": "E. Lindqvist",
+        "name": "Demo Inspector",
         "role": "Site inspector",
         "role_sv": "Kontrollant",
     },
     "quality": {
-        "name": "F. Toral",
+        "name": "Demo Quality Reviewer",
         "role": "Quality Officer",
         "role_sv": "Kvalitetsansvarig",
     },
     "engineer": {
-        "name": "A. Berg",
+        "name": "Demo Design Reviewer",
         "role": "Design engineer",
         "role_sv": "Konstruktör",
     },
@@ -208,7 +208,7 @@ def seed(con):
         (
             "R-002",
             "Design",
-            "Drawing VG-BR07-K-1201 rev C (demo)",
+            "Drawing DEMO-BR07-K-1201 rev C (demo)",
             "Concrete cover, foundations",
             "Nominal cover to reinforcement 50 mm, tolerance −0/+10 mm, in bridge 07 pier foundations.",
             "Design",
@@ -217,7 +217,7 @@ def seed(con):
         (
             "R-003",
             "Design",
-            "Technical specification VG-TS-05 (demo)",
+            "Technical specification DEMO-TS-05 (demo)",
             "Concrete class and exposure",
             "Concrete C35/45, exposure XC4/XF4, air-entrained, max w/c 0.45.",
             "Design",
@@ -235,7 +235,7 @@ def seed(con):
         (
             "R-005",
             "Design",
-            "Piling specification VG-PS-02 (demo)",
+            "Piling specification DEMO-PS-02 (demo)",
             "Pile toe level and inclination",
             "Pile toe at or below design level; inclination deviation ≤ 1:50.",
             "Geotechnical",
@@ -244,7 +244,7 @@ def seed(con):
         (
             "R-006",
             "Design",
-            "Ground improvement design VG-GI-11 (demo)",
+            "Ground improvement design DEMO-GI-11 (demo)",
             "Lime-cement columns",
             "Column depth ≥ design depth − 0.20 m; binder ≥ 95 % of design content (28 kg/m); strength verified by penetration tests.",
             "Geotechnical",
@@ -253,7 +253,7 @@ def seed(con):
         (
             "R-007",
             "Permit",
-            "Water activity permit – Tullgarn (demo value)",
+            "Illustrative water permit – Tunnel Alpha (synthetic example)",
             "Groundwater inflow",
             "Measured inflow per 100 m tunnel shall not exceed the permit limit; monitoring per control programme.",
             "Environment",
@@ -273,14 +273,14 @@ def seed(con):
             "Contract",
             "Contract annex – Documentation",
             "As-built documentation",
-            "Each element handed over with a complete quality file (relationshandling).",
+            "Each element handed over with a complete quality file.",
             "Quality",
             "Dossier completeness check",
         ),
         (
             "R-010",
             "Design",
-            "Tunnel design VG-TU-08 (demo)",
+            "Tunnel design DEMO-TU-08 (demo)",
             "Waterproofing and drainage",
             "Membrane and drainage inspected and accepted before covering with shotcrete or lining.",
             "Design",
@@ -509,23 +509,23 @@ def seed(con):
 
     elements = [
         (
-            "VG-BR07-P3",
-            "Bridge 07 Trosaån – pier P3 foundation",
+            "DEMO-BR07-P3",
+            "Bridge 07 River Crossing – pier P3 foundation",
             "foundation",
             "Bridges",
             "km 18+420",
             "ITP-FND-01",
         ),
         (
-            "VG-BR07-P4",
-            "Bridge 07 Trosaån – pier P4 foundation",
+            "DEMO-BR07-P4",
+            "Bridge 07 River Crossing – pier P4 foundation",
             "foundation",
             "Bridges",
             "km 18+455",
             "ITP-FND-01",
         ),
         (
-            "VG-BR03-A1",
+            "DEMO-BR03-A1",
             "Bridge 03 – abutment A1 foundation",
             "foundation",
             "Bridges",
@@ -534,15 +534,15 @@ def seed(con):
         ),
         (
             "KC-H2",
-            "Hölö – embankment area H2, lime-cement columns",
+            "Sector H – embankment area H2, lime-cement columns",
             "kc_area",
             "Earthworks & ground improvement",
             "km 4+200 – 4+380",
             "ITP-KC-01",
         ),
         (
-            "TU-TG-S04",
-            "Tullgarn tunnel – section 04",
+            "DEMO-TUN-S04",
+            "Tunnel Alpha – section 04",
             "tunnel_section",
             "Tunnels",
             "km 11+300 – 11+400",
@@ -647,7 +647,7 @@ def seed(con):
             "Added ITP approval to start-up checklist",
         ),
         (
-            "VG-BR03-A1",
+            "DEMO-BR03-A1",
             "inspection",
             "minor",
             "Survey control point not verified",
@@ -665,7 +665,7 @@ def seed(con):
             "audit",
             "major",
             "Superseded drawing in use on site",
-            "Rev B of VG-BR07-K-1201 found in site cabin; rev C current.",
+            "Rev B of DEMO-BR07-K-1201 found in site cabin; rev C current.",
             "R-002",
             42,
             7,
@@ -675,7 +675,7 @@ def seed(con):
             "Site drawings only via document system; weekly cabin check",
         ),
         (
-            "TU-TG-S04",
+            "DEMO-TUN-S04",
             "inspection",
             "minor",
             "Grouting log incomplete for round 37",
@@ -737,23 +737,23 @@ def seed(con):
 
     # ---- Element P3: almost ready for handover; cover NCR found and closed ----
     insp(
-        "VG-BR07-P3",
+        "DEMO-BR07-P3",
         "ITP-FND-01",
         1,
         40,
         notes="C35/45 XC4/XF4 mix approved; rebar 3.1 certificates OK.",
         who=QUAL,
     )
-    insp("VG-BR07-P3", "ITP-FND-01", 2, 38, notes="Within ±6 mm.")
+    insp("DEMO-BR07-P3", "ITP-FND-01", 2, 38, notes="Within ±6 mm.")
     insp(
-        "VG-BR07-P3",
+        "DEMO-BR07-P3",
         "ITP-FND-01",
         3,
         33,
         notes="12 piles, toe levels OK, max inclination 1:85.",
     )
     f = insp(
-        "VG-BR07-P3",
+        "DEMO-BR07-P3",
         "ITP-FND-01",
         4,
         26,
@@ -761,7 +761,7 @@ def seed(con):
         "Cover 38–42 mm along north edge, 6 locations. Spacers 40 mm used instead of 50 mm.",
     )
     ncr(
-        "VG-BR07-P3",
+        "DEMO-BR07-P3",
         "inspection",
         "major",
         "Insufficient concrete cover – P3 north edge",
@@ -784,22 +784,22 @@ def seed(con):
         verification="Re-inspection passed at 100 % of perimeter.",
     )
     insp(
-        "VG-BR07-P3",
+        "DEMO-BR07-P3",
         "ITP-FND-01",
         4,
         23,
         notes="Re-inspection after NCR-0007: cover 50–56 mm.",
     )
     insp(
-        "VG-BR07-P3",
+        "DEMO-BR07-P3",
         "ITP-FND-01",
         5,
         22,
         notes="Formwork, earthing plate and drainage sleeves in place.",
     )
-    insp("VG-BR07-P3", "ITP-FND-01", 6, 21, notes="38 m³, air 5.2 %, 6 cubes taken.")
+    insp("DEMO-BR07-P3", "ITP-FND-01", 6, 21, notes="38 m³, air 5.2 %, 6 cubes taken.")
     insp(
-        "VG-BR07-P3",
+        "DEMO-BR07-P3",
         "ITP-FND-01",
         7,
         14,
@@ -808,17 +808,17 @@ def seed(con):
     )
 
     # ---- Element P4: reinforcement failed 2 days ago; NCR waiting for engineer disposition ----
-    insp("VG-BR07-P4", "ITP-FND-01", 1, 30, notes="Same mix as P3.", who=QUAL)
-    insp("VG-BR07-P4", "ITP-FND-01", 2, 20, notes="Within ±8 mm.")
+    insp("DEMO-BR07-P4", "ITP-FND-01", 1, 30, notes="Same mix as P3.", who=QUAL)
+    insp("DEMO-BR07-P4", "ITP-FND-01", 2, 20, notes="Within ±8 mm.")
     insp(
-        "VG-BR07-P4",
+        "DEMO-BR07-P4",
         "ITP-FND-01",
         3,
         9,
         notes="12 piles; pile 7 toe 0.3 m below design (accepted, deeper).",
     )
     f = insp(
-        "VG-BR07-P4",
+        "DEMO-BR07-P4",
         "ITP-FND-01",
         4,
         2,
@@ -826,7 +826,7 @@ def seed(con):
         "Starter bars for column displaced ~35 mm towards south; two bars Ø25 instead of Ø32 at corner.",
     )
     ncr(
-        "VG-BR07-P4",
+        "DEMO-BR07-P4",
         "inspection",
         "major",
         "Starter bars displaced and wrong diameter – P4",
@@ -842,8 +842,8 @@ def seed(con):
     )
 
     # ---- Element A1 ----
-    insp("VG-BR03-A1", "ITP-FND-01", 1, 12, who=QUAL)
-    insp("VG-BR03-A1", "ITP-FND-01", 2, 5, notes="Within ±5 mm.")
+    insp("DEMO-BR03-A1", "ITP-FND-01", 1, 12, who=QUAL)
+    insp("DEMO-BR03-A1", "ITP-FND-01", 2, 5, notes="Within ±5 mm.")
 
     # ---- KC-H2 lime-cement columns ----
     insp(
@@ -876,15 +876,15 @@ def seed(con):
         )
 
     # ---- Tunnel section ----
-    insp("TU-TG-S04", "ITP-TUN-01", 1, 18, notes="Rounds 41–52 logs complete.")
+    insp("DEMO-TUN-S04", "ITP-TUN-01", 1, 18, notes="Rounds 41–52 logs complete.")
     insp(
-        "TU-TG-S04",
+        "DEMO-TUN-S04",
         "ITP-TUN-01",
         2,
         10,
         notes="Inflow 2.1 l/min per 100 m, below limit.",
     )
-    insp("TU-TG-S04", "ITP-TUN-01", 3, 6, notes="Pull-out tests 12/12 OK.")
+    insp("DEMO-TUN-S04", "ITP-TUN-01", 3, 6, notes="Pull-out tests 12/12 OK.")
 
     # Open NCRs: one overdue from an audit, one recent minor
     ncr(
@@ -906,7 +906,7 @@ def seed(con):
         correction="Coordinator appointment requested from supplier.",
     )
     ncr(
-        "TU-TG-S04",
+        "DEMO-TUN-S04",
         "inspection",
         "minor",
         "Shotcrete test panel missing for batch 14",
@@ -924,12 +924,12 @@ def seed(con):
             D(2),
             INSP,
             "inspection",
-            "Failed hold point 'Reinforcement inspection' on VG-BR07-P4 → NCR raised",
+            "Failed hold point 'Reinforcement inspection' on DEMO-BR07-P4 → NCR raised",
         ),
         (D(2), INSP, "ncr", "Containment recorded on P4 starter bars NCR"),
-        (D(3), INSP, "ncr", "Raised shotcrete test panel NCR on TU-TG-S04"),
-        (D(5), INSP, "inspection", "Setting out passed on VG-BR03-A1"),
-        (D(6), INSP, "inspection", "Rock bolts passed on TU-TG-S04"),
+        (D(3), INSP, "ncr", "Raised shotcrete test panel NCR on DEMO-TUN-S04"),
+        (D(5), INSP, "inspection", "Setting out passed on DEMO-BR03-A1"),
+        (D(6), INSP, "inspection", "Rock bolts passed on DEMO-TUN-S04"),
     ]
     for d0, actor, ent, txt in ev:
         cur.execute(
