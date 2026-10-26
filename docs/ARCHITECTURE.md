@@ -9,6 +9,7 @@ Single-process FastAPI application, same-origin browser UI, SQLite persistence, 
 | `rig.py` | Atomic CSV validation against approved design revisions |
 | `controls.py` | Evidence, design approval, audit verification, frozen handover packages |
 | `registers.py` | Immutable requirement/ITP revisions, approval, elements, audit findings |
+| `telemetry.py` | Device registry and tokens, authenticated ingest, reporting sessions, battery estimation |
 | `security.py` | Named account verification, signed session, explicit demo identities |
 | `middleware.py` | Body limit before multipart parsing, same-origin writes, access logging, security headers |
 | `dependencies.py` | Transaction boundary and conflict handling |
@@ -18,6 +19,7 @@ Single-process FastAPI application, same-origin browser UI, SQLite persistence, 
 | `db.py` | Original relational schema and explicitly fictitious seed data |
 | `static/app.js` | Main views and API interaction |
 | `static/workspace.js` | Login, evidence controls, project setup, table accessibility/search |
+| `static/monitoring.js` | Device list/registration, device page and hand-drawn SVG battery chart |
 
 ## Tradeoffs
 
@@ -27,6 +29,8 @@ Single-process FastAPI application, same-origin browser UI, SQLite persistence, 
 - Named account authentication is local, using scrypt password hashes and signed, expiring HttpOnly cookies. It is not SSO. Enterprise identity, MFA, project-level tenancy and organization-specific approval matrices need integration with the chosen provider.
 - The audit chain is tamper-evident relative to an independent copy, not a qualified electronic signature or an immutable external ledger.
 - Existing records migrated from v1 remain identifiable as legacy: no invented author approvals, evidence or verified event history.
+- Telemetry rows live in SQLite next to the quality record (schema v5). At five-minute intervals one device produces about 105,000 rows a year, which SQLite handles; many devices or second-level sampling would need retention/aggregation rules or a time-series store. Readings are deliberately outside the audit hash chain; device lifecycle events and session starts are inside it.
+- The ingest endpoint is the only write that does not come from the browser. `Guard` exempts that exact path from session identity and the same-origin header, caps its body at 4 KB and still rejects foreign browser origins; the endpoint authenticates the device token itself.
 
 ## Verification
 

@@ -43,6 +43,7 @@ Set these through your private environment/secret manager (never commit their va
 | `QMS_ALLOW_RESET` | `0`; authenticated mode always rejects reset |
 | `QMS_DB` | Writable SQLite path (Docker default `/data/qms.sqlite`) |
 | `QMS_UPLOADS` | Legacy photo directory (new evidence is in SQLite) |
+| `QMS_TELEMETRY_MIN_INTERVAL_S` | Minimum spacing between readings from one device; default `30` |
 
 Generate a secret locally with `python -c "import secrets; print(secrets.token_urlsafe(48))"` and store it privately. Do not paste it into chat, logs or Git.
 
@@ -59,6 +60,10 @@ Configure the domain in `deploy/Caddyfile` or `deploy/nginx.conf`. Caddy obtains
 Install the repository at `/opt/qtrace`, create a dedicated `qtrace` service account, create its virtual environment, install `requirements.lock`, and make `/opt/qtrace/data` writable by that account. Keep application source read-only to the service user. Place the private environment in `/etc/qtrace/environment` and the accounts file in a location readable by `qtrace` but not other users. The provided service reads that environment and grants writes only to `/opt/qtrace/data`.
 
 Install `deploy/qtrace.service`, run `systemctl daemon-reload`, then `systemctl enable --now qtrace`. Use `journalctl -u qtrace` for diagnostics. Keep one Uvicorn worker; write serialization and login throttling are designed for this deployment size.
+
+## Field devices
+
+Register each device in **Monitoring** and copy its one-time token into the firmware (`firmware/README.md`). Devices post to `https://<your origin>/api/telemetry/ingest`; no proxy change is needed because the route is under the existing site. Keep the proxy body limit; device readings are under 4 KB. If a token is exposed or a device is lost, rotate or retire it immediately. Without hardware, `scripts/simulate_device.py` sends the same requests.
 
 ## Health and observability
 
