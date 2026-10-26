@@ -9,17 +9,21 @@
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
+<a class="skip-link" href="#view">Skip to content</a>
 <header class="bar">
   <div class="bar-in">
-    <a class="brand" href="#/dashboard"><span class="logo" aria-hidden="true"></span>QTrace<span class="brand-sub">OL31 demo</span></a>
+    <a class="brand" href="#/dashboard"><span class="logo" aria-hidden="true"></span>QTrace<span class="brand-sub">Quality workspace</span></a>
+    <p class="nav-label">PROJECT WORKSPACE</p>
     <nav class="nav" aria-label="Main">
       <a href="#/dashboard" data-nav="dashboard">Dashboard</a>
       <a href="#/elements" data-nav="elements">Elements</a>
       <a href="#/ncrs" data-nav="ncrs">NCRs</a>
       <a href="#/requirements" data-nav="requirements">Requirements</a>
       <a href="#/rig" data-nav="rig">Rig data</a>
-      <a href="#/log" data-nav="log">Log</a>
+      <a href="#/log" data-nav="log">Activity & audit</a>
+      <a href="#/registers" data-nav="registers">Project setup</a>
     </nav>
+    <div class="project-card"><span class="eyebrow">REFERENCE PROJECT</span><strong>OL31 · Vagnhärad</strong><span>Rail infrastructure<br>Ostlänken, Sweden</span><span class="project-status">● Quality traceability</span></div>
     <div class="who" role="group" aria-label="Demo user">
       <span class="who-l">Acting as</span>
       <button data-user="inspector">Inspector</button>
@@ -28,13 +32,15 @@
     </div>
   </div>
 </header>
-<div class="demo-strip">Demonstration with fictitious data · element codes, drawings and permit values are invented · Techne Soluciones</div>
+<div class="workspace-bar"><span>PROJECT / <strong id="page-label">Overview</strong></span><div class="row"><span id="session-label" class="small"></span><button id="signout" class="btn sm" hidden>Sign out</button></div></div>
+<div class="demo-strip" id="mode-banner">Demonstration · fictitious project data and simulated approvals</div>
 <main id="view" class="wrap" tabindex="-1"></main>
 <footer class="wrap foot">
-  <span>QTrace demo · FastAPI + SQLite</span>
+  <span>QTrace · Evidence-led quality management</span>
   <button class="link" id="reset">Reset demo data</button>
 </footer>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script src="/workspace.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

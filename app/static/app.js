@@ -4,22 +4,34 @@
 const $ = (s, el = document) => el.querySelector(s);
 const view = $("#view");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const fmtDT = (s) => (s ? s.replace("T", " ") : "");
+const fmtDT = (s) => (s ? s.slice(0, 19).replace("T", " ") : "");
 const fmtD = (s) => (s ? s.slice(0, 10) : "");
 
 let USER = "quality";
 try { USER = localStorage.getItem("qtrace-user") || "quality"; } catch (e) {}
 let META = null;
+let SESSION = null;
+let routeController = null;
+if (!["quality", "inspector", "engineer"].includes(USER)) USER = "quality";
 
 /* ---------------- API ---------------- */
 async function api(path, opts = {}) {
-  const headers = Object.assign({ "X-Demo-User": USER }, opts.headers || {});
+  const headers = Object.assign({ "X-Demo-User": USER, "X-QTrace-Request": "1" }, opts.headers || {});
   let body = opts.body;
   if (body && !(body instanceof FormData)) { headers["Content-Type"] = "application/json"; body = JSON.stringify(body); }
-  const r = await fetch(path, { method: opts.method || (body ? "POST" : "GET"), headers, body });
+  const method = opts.method || (body ? "POST" : "GET");
+  const signal = method === "GET" ? routeController?.signal : undefined;
+  const r = await fetch(path, { method, headers, body, signal });
   let data = null;
   try { data = await r.json(); } catch (e) {}
-  if (!r.ok) throw new Error((data && data.detail) || `Error ${r.status}`);
+  if (signal?.aborted) throw new DOMException("Navigation superseded", "AbortError");
+  if (!r.ok) {
+    const detail = data?.detail;
+    const message = typeof detail === "string" ? detail : Array.isArray(detail) ? detail.map(x => x.msg || String(x)).join("; ") : detail ? [detail.message, ...(detail.errors || [])].join("\n") : `Error ${r.status}`;
+    throw new Error(message);
+  }
+  const next = r.headers.get("X-Next-Offset");
+  if (next && Array.isArray(data)) { const url=new URL(path,location.origin);url.searchParams.set("offset",next);data.push(...await api(url.pathname+url.search)); }
   return data;
 }
 
@@ -37,7 +49,7 @@ const STATUS = {
 const STEPS = ["open", "contained", "dispositioned", "action", "closed"];
 const ITEM_STATE = {
   passed: "Released", pending: "Ready to inspect", reinspect: "Ready for re-inspection",
-  awaiting_disposition: "Failed – awaiting disposition", blocked: "Blocked",
+  awaiting_action: "Awaiting corrective work", awaiting_disposition: "Awaiting engineering disposition", blocked: "Blocked",
 };
 const PT = { H: "Hold point · Stoppunkt", W: "Witness point · Bevakningspunkt", R: "Review · Granskning" };
 const SRC = { inspection: "Inspection", rig_data: "Rig data", audit: "Audit" };
@@ -70,6 +82,7 @@ $("#reset").addEventListener("click", async () => {
 
 /* ---------------- router ---------------- */
 const routes = [
+  [/^#\/registers$/, registersView, "registers"],
   [/^#\/dashboard$/, dashboard, "dashboard"],
   [/^#\/elements$/, elements, "elements"],
   [/^#\/element\/(\d+)$/, element, "elements"],
@@ -81,13 +94,33 @@ const routes = [
   [/^#\/log$/, logView, "log"],
 ];
 async function route() {
+  if (SESSION?.mode === "authenticated" && !SESSION.user) return showLogin();
+  routeController?.abort();
+  const controller = routeController = new AbortController();
   const h = location.hash || "#/dashboard";
   for (const [re, fn, nav] of routes) {
     const m = h.match(re);
     if (m) {
       document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.nav === nav));
-      try { await fn(...m.slice(1)); }
-      catch (e) { view.innerHTML = `<div class="callout bad"><b>Could not load this page.</b><span>${esc(e.message)}</span></div>`; }
+      $("#page-label").textContent = {dashboard:"Overview",elements:"Elements & inspections",ncrs:"Non-conformities",requirements:"Requirements",rig:"Production data",log:"Activity & audit",registers:"Project setup"}[nav];
+      view.setAttribute("aria-busy", "true");
+      view.inert = true;
+      delete view.dataset.route;
+      try {
+        await fn(...m.slice(1));
+        if (controller.signal.aborted) return;
+        enhanceTables();
+        view.dataset.route = h;
+      } catch (e) {
+        if (controller.signal.aborted) return;
+        view.innerHTML = `<div class="callout bad"><b>Could not load this page.</b><span>${esc(e.message)}</span></div>`;
+      } finally {
+        if (!controller.signal.aborted) {
+          view.removeAttribute("aria-busy");
+          view.inert = false;
+          view.focus({preventScroll:true});
+        }
+      }
       return;
     }
   }
@@ -115,12 +148,13 @@ async function dashboard() {
   view.innerHTML = `
   <div class="head"><div><span class="eyebrow">OL31 Vagnhärad · quality status</span><h1>Quality dashboard</h1></div>
     <span class="muted small mono">${esc(META.today)}</span></div>
+  <div class="overview-note"><span class="eyebrow">QUALITY AT A GLANCE</span><p>Follow the evidence. Resolve deviations. Release work with confidence.</p><a class="btn sm" href="#/ncrs">Review non-conformities →</a></div>
   <div class="kpis">
     <a class="kpi ${k.open_ncrs ? "warn" : ""}" href="#/ncrs"><span class="v">${k.open_ncrs}</span><span class="l">Open NCRs · ${k.major_open} major</span></a>
     <a class="kpi ${k.overdue ? "bad" : ""}" href="#/ncrs"><span class="v">${k.overdue}</span><span class="l">Overdue NCRs</span></a>
     <div class="kpi"><span class="v">${k.avg_close_days ?? "–"}<small style="font-size:14px"> d</small></span><span class="l">Avg. time to close</span></div>
     <div class="kpi ${k.hold_waiting ? "warn" : ""}"><span class="v">${k.hold_waiting}</span><span class="l">Hold points awaiting release</span></div>
-    <div class="kpi"><span class="v">${k.first_time_pass_pct ?? "–"}<small style="font-size:14px">%</small></span><span class="l">First-time pass, 30 days</span></div>
+    <div class="kpi" title="First-ever inspection per element and activity, first inspected in the last 30 days"><span class="v">${k.first_time_pass_pct ?? "–"}<small style="font-size:14px">%</small></span><span class="l">First attempt passed · 30 days</span></div>
     <div class="kpi"><span class="v">${k.handover_ready}/${k.elements}</span><span class="l">Elements ready for handover</span></div>
     <a class="kpi ${k.kc_ok_pct !== null && k.kc_ok_pct < 100 ? "warn" : ""}" href="#/rig"><span class="v">${k.kc_ok_pct ?? "–"}<small style="font-size:14px">%</small></span><span class="l">KC columns in tolerance (${k.kc_total})</span></a>
   </div>
@@ -153,7 +187,7 @@ async function dashboard() {
 
 function eventsList(evs) {
   if (!evs.length) return '<p class="empty">No activity yet.</p>';
-  return `<ul class="events">${evs.map((e) => `<li><span class="mono muted">${esc(fmtDT(e.ts).slice(5))}</span><span><b>${esc(e.actor)}</b> · ${esc(e.detail)}</span></li>`).join("")}</ul>`;
+  return `<ul class="events">${evs.map((e) => `<li><time class="mono muted" datetime="${esc(e.ts)}" title="${esc(e.ts)}">${esc(fmtDT(e.ts).slice(5))}</time><span><b>${esc(e.actor)}</b> · ${esc(e.detail)}</span></li>`).join("")}</ul>`;
 }
 function wireRows() {
   view.querySelectorAll("tr[data-href]").forEach((tr) => tr.addEventListener("click", () => (location.hash = tr.dataset.href)));
@@ -197,6 +231,7 @@ async function element(id) {
     </aside>
   </div>`;
   wireInspect(e);
+  wireElementControls(e);
 }
 
 function itpItem(e, it, u) {
@@ -204,14 +239,17 @@ function itpItem(e, it, u) {
   const hist = it.inspections.length ? `<div class="hist">${it.inspections.map((i) => `<span><span class="mono muted">${esc(fmtDT(i.inspected_at))}</span> · ${esc(i.inspector)} · <span class="${i.result}">${i.result.toUpperCase()}</span>${i.notes ? " – " + esc(i.notes) : ""}${i.photo ? ` · <a href="/uploads/${esc(i.photo)}" target="_blank" rel="noopener">photo</a>` : ""}</span>`).join("")}</div>` : "";
   let action = "";
   if (it.state === "blocked") action = `<div class="lock">🔒 Blocked until hold point <b>${esc(it.blocked_by)}</b> is released</div>`;
-  else if (it.state === "awaiting_disposition") action = `<div class="callout bad"><span><b>Failed.</b> Re-inspection is locked until the design engineer approves a disposition for <a href="#/ncr/${it.ncr.id}">${esc(it.ncr.code)}</a>.</span></div>`;
+  else if (it.state === "awaiting_action") action = `<div class="callout info">Record corrective work and evidence in <a href="#/ncr/${it.ncr.id}">${esc(it.ncr.code)}</a> before re-inspection.</div>`;
+  else if (it.state === "awaiting_disposition") action = `<div class="callout bad"><span><b>Work restricted.</b> Engineering disposition is required for <a href="#/ncr/${it.ncr.id}">${esc(it.ncr.code)}</a>.</span></div>`;
   else if (it.state === "pending" || it.state === "reinspect") action = `<div><button class="btn ${isNext ? "pri" : ""} sm" data-inspect="${it.id}">${it.state === "reinspect" ? "Re-inspect" : "Record inspection"}</button></div><div class="form" data-form="${it.id}" hidden></div>`;
   return `<li class="s-${it.state}${isNext ? " next" : ""}"><span class="node">${it.state === "passed" ? "✓" : it.seq}</span>
     <div class="itp-card"><div class="itp-top"><div><h3>${esc(it.activity)} <span class="sv">${esc(it.activity_sv)}</span></h3>
       <div class="small muted">${esc(it.check_text)} · <b>Criteria:</b> ${esc(it.criteria)}</div>
       <div class="small muted">Evidence: ${esc(it.evidence)}${it.req_code ? ` · <a href="#/req/${it.requirement_id}">${esc(it.req_code)}</a>` : ""}</div></div>
       <div class="row">${pt(it.point_type)}<span class="small">${esc(ITEM_STATE[it.state])}</span></div></div>
-      ${action}${hist}</div></li>`;
+      ${action}${hist}<div class="evidence-status">${it.evidence_complete ? '<span class="chip c-closed">Evidence linked</span>' : '<span class="chip c-contained">Evidence required</span>'}
+      ${it.evidence_files.map(f => `<a href="/api/evidence/${f.id}/file" class="small">${esc(f.name)}</a>`).join(" · ")}</div>
+      ${it.state === "passed" && !it.evidence_complete && USER === "quality" ? `<button class="btn sm" data-supplement="${it.id}" data-inspection="${it.inspections[it.inspections.length-1].id}">Supplement legacy evidence</button>` : ""}</div></li>`;
 }
 
 function wireInspect(e) {
@@ -226,6 +264,7 @@ function wireInspect(e) {
         <span class="small muted">as ${esc(META.users[USER].name)} (${esc(META.users[USER].role)})</span></div>
       <label for="n-${id}">Notes <span class="muted" style="font-weight:400" id="nh-${id}">– measurements, location, what you checked</span></label>
       <textarea id="n-${id}" placeholder="e.g. Cover 50–55 mm measured at 12 points"></textarea>
+      <label for="ev-${id}">Evidence document (PDF or image; required to pass)</label><input id="ev-${id}" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp">
       <label for="p-${id}">Photo <span class="muted" style="font-weight:400">(optional, opens camera on phones)</span></label>
       <input id="p-${id}" type="file" accept="image/*" capture="environment">
       ${it.point_type === "H" ? `<div class="callout sig small">This is a <b>hold point</b>: work on the following steps stays locked until it passes.</div>` : ""}
@@ -245,6 +284,8 @@ function wireInspect(e) {
       if (file) fd.append("photo", file);
       ev.target.disabled = true;
       try {
+        const evidence = f.querySelector(`#ev-${id}`).files[0];
+        if (evidence) fd.append("evidence_id", await uploadEvidence(evidence, e.id, id));
         const r = await api("/api/inspections", { body: fd });
         if (r.ncr) { toast(`Inspection failed – ${r.ncr.code} raised automatically`); location.hash = `#/ncr/${r.ncr.id}`; }
         else { toast(it.point_type === "H" ? "Hold point released" : "Inspection recorded"); route(); }
@@ -310,6 +351,7 @@ async function ncr(id) {
     </aside>
   </div>`;
   wireNcrForm(n);
+  if (n.evidence.length) view.insertAdjacentHTML("beforeend", `<section class="panel"><h2>NCR evidence</h2>${n.evidence.map(f => `<a href="/api/evidence/${f.id}/file">${esc(f.name)}</a>`).join("")}</section>`);
 }
 
 function nextStepForm(n) {
@@ -324,7 +366,8 @@ function nextStepForm(n) {
     <label for="f-disposition">Disposition</label>
     <select id="f-disposition"><option value="">Choose…</option><option value="rework">Rework to drawing</option><option value="repair">Repair per approved method</option><option value="use_as_is">Use as is (justified)</option><option value="reject">Reject / replace</option><option value="other">Other</option></select>
     <label for="f-disposition_note">Technical justification</label>
-    <textarea id="f-disposition_note" placeholder="e.g. Reposition starter bars within ±10 mm; replace 2 bars with Ø32 per drawing"></textarea>`;
+    <textarea id="f-disposition_note" placeholder="Approved engineering justification"></textarea>
+    <label for="f-release_conditions">Acceptance conditions and required verification</label><textarea id="f-release_conditions" placeholder="Measurements, tests, replacement or concession conditions"></textarea>`;
   if (n.status === "dispositioned") fields = `
     <label for="f-correction">Correction carried out</label>
     <textarea id="f-correction" placeholder="What was done to the product"></textarea>
@@ -337,6 +380,9 @@ function nextStepForm(n) {
   if (n.status === "action") fields = `
     <label for="f-verification">Effectiveness verification</label>
     <textarea id="f-verification" placeholder="How you confirmed the action works, e.g. next 3 pours inspected without recurrence"></textarea>`;
+  if (n.status === "dispositioned" || n.status === "action") fields += '<label for="ncr-evidence">Supporting evidence (PDF or image)</label><input id="ncr-evidence" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp"><p class="small muted">A linked document is required for this decision.</p>';
+  if (n.status === "dispositioned" && n.disposition === "reject") fields += '<label class="row"><input type="checkbox" id="replacement-confirmed"> Rejected work has been replaced; evidence attached</label>';
+  if (n.release_conditions) fields = `<div class="callout info"><b>Acceptance conditions</b>${esc(n.release_conditions)}</div>` + fields;
   const btn = { open: "Record containment", contained: "Approve disposition", dispositioned: "Record action", action: "Verify and close" }[n.status];
   return `<div class="panel" style="background:var(--sunk)">
     <div class="panel-h"><h3>Next step: ${esc(STATUS[STEPS[STEPS.indexOf(n.status) + 1]][0])}</h3><span class="small muted">by ${who}</span></div>
@@ -350,10 +396,13 @@ function wireNcrForm(n) {
   const b = $("#adv", view);
   if (!b) return;
   b.addEventListener("click", async () => {
-    const body = {};
+    const body = {expected_version:n.version};
     view.querySelectorAll("[id^='f-']").forEach((el) => (body[el.id.slice(2)] = el.value));
     b.disabled = true;
     try {
+      const evidence = $("#ncr-evidence")?.files[0];
+      if (evidence) body.evidence_id = await uploadEvidence(evidence, n.element_id, n.itp_item_id, n.id);
+      body.replacement_confirmed = !!$("#replacement-confirmed")?.checked;
       const r = await api(`/api/ncrs/${n.id}/advance`, { body });
       toast(`${r.code}: ${STATUS[r.status][0]}`);
       route();
@@ -394,9 +443,13 @@ async function req(id) {
 /* ---------------- rig data ---------------- */
 async function rig() {
   const els = (await api("/api/elements")).filter((e) => e.type === "kc_area");
-  const e = await api(`/api/elements/${els[0].id}`);
+  if (!els.length) { view.innerHTML = '<section class="panel"><h1>Production data</h1><p>Create a KC element and approve its design baseline in Project setup to begin.</p><a href="#/registers" class="btn">Project setup</a></section>'; return; }
+  const selected = els.find(e => e.id === window.qtraceRigElement) || els[0];
+  const e = await api(`/api/elements/${selected.id}`);
+  const designs = await api(`/api/elements/${e.id}/designs`);
+  const approved = designs.find(d => d.status === "approved");
   const cols = e.kc;
-  const t = META.kc_tolerances;
+  const t = approved ? {depth_m:approved.depth_tolerance,binder_ratio:approved.binder_ratio} : META.kc_tolerances;
   view.innerHTML = `
   <div class="head"><div><span class="eyebrow">Lime-cement columns · Kalkcementpelare</span><h1>Rig data check</h1>
     <span class="muted small">Each column is checked against the design: depth ≥ design − ${t.depth_m.toFixed(2)} m, binder ≥ ${Math.round(t.binder_ratio * 100)} % of design. Columns outside tolerance raise an NCR automatically.</span></div></div>
@@ -420,17 +473,21 @@ async function rig() {
   <section class="panel"><h2>Columns</h2><div class="tbl" style="max-height:360px;overflow:auto"><table><thead><tr><th>Column</th><th>Installed</th><th>Depth / design</th><th>Binder / design</th><th>Result</th></tr></thead><tbody>
   ${cols.slice().reverse().map((c) => `<tr><td class="mono">${esc(c.column_no)}</td><td class="num small">${esc(c.installed_on)}</td><td class="num">${c.depth.toFixed(2)} / ${c.design_depth.toFixed(2)}</td><td class="num">${c.binder.toFixed(1)} / ${c.design_binder.toFixed(1)}</td><td>${c.ok ? '<span class="chip c-closed">OK</span>' : `<a href="#/ncr/${c.ncr_id}" class="chip c-open">Out · NCR</a>`}</td></tr>`).join("")}
   </tbody></table></div></section>`;
+  view.querySelector(".head").insertAdjacentHTML("afterend", `<section class="panel"><label for="rig-element">Element<select id="rig-element">${els.map(el=>`<option value="${el.id}" ${el.id===e.id?"selected":""}>${esc(el.code)}</option>`).join("")}</select></label><p>${approved ? `Approved baseline: <b>${esc(approved.revision)}</b> · ${esc(approved.reference)}` : "No approved baseline. Imports are blocked."}</p><a href="#/registers">Manage design revisions →</a></section>`);
+  $("#rig-element").addEventListener("change",event=>{window.qtraceRigElement=+event.target.value;rig();});
   const send = async (blob, name) => {
+    $("#kcup").disabled = true; $("#kcsample").disabled = true;
     const fd = new FormData(); fd.append("element_id", e.id); fd.append("file", blob, name);
     try {
       const r = await api("/api/kc/import", { body: fd });
       await rig();
       const res = $("#kcres");
       res.innerHTML = `<div class="callout ${r.ncr ? "bad" : "ok"}"><b>${r.added} columns imported${r.skipped ? `, ${r.skipped} duplicates skipped` : ""}.</b>
-        ${r.out_of_tolerance.length ? `<span>${r.out_of_tolerance.length} out of tolerance:</span><span class="small">${r.out_of_tolerance.map((x) => `${esc(x.column_no)} – ${esc(x.reasons.join("; "))}`).join("<br>")}</span><a class="btn bad sm" href="#/ncr/${r.ncr.id}">Open ${esc(r.ncr.code)} (${esc(r.ncr.severity)})</a>` : "<span>All columns within tolerance.</span>"}
+        ${r.out_of_tolerance.length ? `<span>${r.out_of_tolerance.length} out of tolerance:</span><span class="small">${r.out_of_tolerance.map((x) => `${esc(x.column_no)} – ${esc(x.reasons.join("; "))}`).join("<br>")}</span><a class="btn bad sm" href="#/ncr/${r.ncr.id}">Open ${esc(r.ncr.code)} (${esc(r.ncr.severity)})</a>` : r.added ? "<span>New measurements are within tolerance.</span>" : "<span>No new measurements. Existing records were preserved.</span>"}
         ${r.errors.length ? `<span class="small">${r.errors.map(esc).join("<br>")}</span>` : ""}</div>`;
       toast(r.ncr ? `${r.ncr.code} raised from rig data` : "Rig data imported");
-    } catch (err) { toast(err.message, true); }
+    } catch (err) { $("#kcres").textContent = err.message; $("#kcres").className = "callout bad pre"; toast("Import rejected; no rows saved", true); }
+    finally { $("#kcup").disabled = false; $("#kcsample").disabled = false; }
   };
   $("#kcup").addEventListener("click", () => { const f = $("#kcfile").files[0]; if (!f) return toast("Choose a CSV file first", true); send(f, f.name); });
   $("#kcsample").addEventListener("click", async () => { const r = await fetch("/sample/kc_rig_export.csv"); send(await r.blob(), "kc_rig_export.csv"); });
@@ -458,12 +515,25 @@ function stripChart(cols, val, limit, unit, lo, hi) {
 async function logView() {
   const evs = await api("/api/events");
   view.innerHTML = `<div class="head"><div><span class="eyebrow">Who did what, when</span><h1>Activity log</h1></div></div>
-  <section class="panel">${eventsList(evs)}</section>`;
+  <section class="panel" id="event-pages">${eventsList(evs)}<button class="btn" id="older-events" ${evs.length<50?"hidden":""}>Load older events</button></section>${USER === "quality" ? '<section class="panel"><h2>Audit integrity</h2><p class="small muted">Verify the event hash chain. Legacy seed events are identified separately. Independent backups are required to detect privileged database replacement.</p><button class="btn" id="verify-audit">Verify audit chain</button><p id="audit-result" role="status"></p></section>' : ""}`;
+  let before = evs.length ? evs[evs.length-1].id : null;
+  $("#older-events").addEventListener("click",async event=>{event.target.disabled=true;try {const older=await api(`/api/events?before=${before}`);event.target.insertAdjacentHTML("beforebegin",eventsList(older));if(older.length)before=older[older.length-1].id;event.target.hidden=older.length<50;}catch(error){toast(error.message,true);}finally{event.target.disabled=false;}});
+  $("#verify-audit")?.addEventListener("click",async()=>{try {const r=await api("/api/audit/verify");$("#audit-result").textContent=r.valid?`${r.checked} events verified; ${r.legacy_unverified} legacy events without hashes.`:`Integrity check failed at event ${r.failed_event}.`;}catch(error){toast(error.message,true);}});
 }
 
 /* ---------------- boot ---------------- */
-(async function boot() {
+async function boot() {
+  SESSION = await api("/api/auth/session");
+  if (SESSION.mode === "authenticated" && !SESSION.user) return showLogin();
+  META = await api("/api/meta");
+  if (SESSION.user && SESSION.mode !== "demo") { USER = SESSION.user.key; META.users[USER] = SESSION.user; }
+  $(".who").hidden = SESSION.mode !== "demo";
+  $("#signout").hidden = SESSION.mode === "demo";
+  $("#reset").hidden = !META.reset_enabled;
+  $("#mode-banner").textContent = SESSION.mode === "demo" ? "DEMONSTRATION · Fictitious project data and simulated approvals" : "AUTHENTICATED WORKSPACE · Named approvals and controlled evidence";
+  $("#session-label").textContent = SESSION.mode === "demo" ? "Demo workspace" : SESSION.user.name;
   paintUser();
-  try { META = await api("/api/meta"); } catch (e) { view.innerHTML = `<div class="callout bad">Server not reachable: ${esc(e.message)}</div>`; return; }
   route();
-})();
+}
+$("#signout").addEventListener("click", async () => { await api("/api/auth/logout", {method:"POST"}); location.reload(); });
+boot().catch(e => { view.innerHTML = `<div class="callout bad">Unable to connect: ${esc(e.message)}</div>`; });

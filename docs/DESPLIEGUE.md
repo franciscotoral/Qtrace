@@ -1,82 +1,23 @@
-# QTrace: demo de trazabilidad de calidad (OL31)
+# Despliegue de QTrace
 
-Aplicación web pequeña que muestra **una cadena de trazabilidad de calidad completa** en una obra ferroviaria tipo OL31:
+La guía completa y actualizada está en [OPERATIONS.md](OPERATIONS.md). Incluye Windows, Linux, Docker, HTTPS, cuentas, copias de seguridad y restauración.
 
-```
-Requisito → ITP con hold points → inspección en obra (móvil + foto) → NCR automática
-         → contención → disposición (ingeniería) → acción correctiva → verificación
-         → panel de indicadores → expediente de entrega (relationshandling)
-```
+## Demostración local
 
-Incluye la comprobación automática de **datos de máquina de columnas de cal-cemento**: se importa el CSV de la máquina y las columnas fuera de tolerancia abren una NCR al momento.
-
-> **Todos los datos son ficticios.** Códigos de elemento, planos, valores de permiso y personas (salvo el Quality Officer) son inventados. La app no usa marcas ni logotipos de HOCHTIEF ni de Trafikverket. Mantenlo así.
-
-## Stack
-
-- **Backend:** FastAPI + SQLite (librería estándar `sqlite3`, sin ORM). Un único archivo de base de datos.
-- **Frontend:** HTML + CSS + JavaScript sin compilación, servido por el propio FastAPI.
-- **Despliegue:** Docker + Caddy (HTTPS automático), con alternativas nginx y systemd.
-- API documentada automáticamente en `/api/docs` (útil para enseñar que hay un backend real).
-
-```
-app/
-  main.py        API, reglas de negocio (hold points, flujo NCR por roles), expediente HTML
-  db.py          esquema SQLite + datos de ejemplo (fechas relativas a hoy)
-  static/        index.html, app.js, styles.css
-sample_data/
-  kc_rig_export.csv   export de máquina con 30 columnas (3 fuera de tolerancia)
-deploy/          Caddyfile, nginx.conf, qtrace.service
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.lock
+.\.venv\Scripts\python.exe scripts/demo.py
 ```
 
-## Ejecutar en local (2 minutos)
+Abre http://127.0.0.1:8010. Los usuarios, datos y aprobaciones de este modo son ficticios. Reiniciar conserva los datos. El botón de reset se habilita expresamente en este lanzador; úsalo únicamente con datos de demostración.
 
-```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-RESET_ON_START=1 uvicorn app.main:app --reload
-# abre http://127.0.0.1:8000
-```
+## Uso autenticado
 
-## Desplegar en tu servidor (demo.technesoluciones.es)
+La aplicación arranca por defecto en modo autenticado y exige cuentas individuales y un secreto de sesión. Crea las cuentas con `scripts/accounts.py`, utiliza HTTPS y configura el origen público exacto. Para Docker, aplica `docker-compose.auth.yml` además del archivo base.
 
-1. **DNS:** crea un registro `A` de `demo.technesoluciones.es` apuntando a la IP pública del servidor.
-2. **Copia el proyecto** al servidor (`scp -r ol31-qms-demo usuario@servidor:/opt/`).
-3. **Arranca el contenedor:**
-   ```bash
-   cd /opt/ol31-qms-demo
-   docker compose up -d --build
-   curl -s http://127.0.0.1:8010/api/meta   # debe devolver JSON
-   ```
-4. **HTTPS con Caddy:** añade el bloque de `deploy/Caddyfile` a tu `/etc/caddy/Caddyfile` y ejecuta `sudo systemctl reload caddy`.
-   Con nginx: usa `deploy/nginx.conf` y luego `sudo certbot --nginx -d demo.technesoluciones.es`.
-5. **Prueba desde el móvil con datos móviles**, no desde la wifi de casa, para confirmar que se ve desde fuera.
+Las aprobaciones de nuevas revisiones exigen un revisor distinto del autor en modo autenticado. Las identidades simuladas del modo demo no son una medida de seguridad.
 
-Para actualizar: `git pull` o copia los archivos de nuevo y ejecuta `docker compose up -d --build`.
+No reutilices los datos ficticios como registros reales. Haz una copia antes de actualizar. `scripts/backup.py` crea copias verificadas y restaura exclusivamente en una carpeta nueva; consulta la guía completa antes de cambiar un servicio existente.
 
-### Variables de entorno
-
-| Variable | Por defecto | Para qué |
-|---|---|---|
-| `RESET_ON_START` | `1` en compose | Cada reinicio vuelve a los datos de ejemplo |
-| `DEMO_RESET_TOKEN` | vacío | Si lo rellenas, el reset solo funciona enviando la cabecera `X-Reset-Token` (el botón de la web deja de funcionar). Úsalo si dejas la demo pública mucho tiempo |
-| `QMS_DB` | `data/qms.sqlite` | Ruta de la base de datos |
-| `QMS_UPLOADS` | `data/uploads` | Carpeta de fotos de inspección |
-
-**Antes de cada presentación:** pulsa *Reset demo data* (abajo a la derecha, dos clics) o ejecuta `docker compose restart`. Las fechas de ejemplo se recalculan respecto al día actual, así que el panel siempre parece «vivo».
-
-## Reglas que la demo hace cumplir (lo que conviene enseñar)
-
-- **Hold points:** un punto de espera no superado bloquea todas las actividades posteriores del ITP. El servidor lo impide aunque se llame a la API directamente.
-- **Inspección fallida = NCR automática**, enlazada al elemento, a la actividad del ITP y al requisito de origen. Las notas son obligatorias porque pasan a ser la descripción.
-- **Reinspección bloqueada** hasta que ingeniería apruebe una disposición.
-- **Flujo NCR por roles:** contención (inspector o calidad) → disposición (**solo ingeniería**) → corrección, causa raíz y acción correctiva (calidad) → verificación de eficacia y cierre (calidad).
-- **Datos de máquina:** profundidad ≥ diseño − 0,20 m y ligante ≥ 95 % del diseño (valores demo en `db.py`). Si alguna columna incumple, se abre una NCR; es mayor si falta más de 0,5 m o el ligante baja del 85 %.
-- **Expediente de entrega** por elemento (`/dossier/{id}`), imprimible a PDF desde el navegador.
-- **Registro de actividad**: quién hizo qué y cuándo.
-
-## Limitaciones (dilas tú antes de que te las pregunten)
-
-- Sin autenticación real: el selector «Acting as» simula roles. En producción: SSO (Entra ID) y permisos por rol.
-- SQLite y un solo proceso: suficiente para una demo; en producción, PostgreSQL y almacenamiento de ficheros en S3 o similar.
-- No sustituye a una plataforma comercial (Dalux, ACC…). La idea es demostrar el proceso y cómo integrar datos (máquina, sensores) en el sistema de calidad.
+La aplicación incluye herramientas de recuperación, pero no instala automáticamente un calendario de copias, monitorización externa ni infraestructura de producción.

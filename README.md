@@ -1,104 +1,89 @@
-# QTrace: quality traceability demo for rail infrastructure
+# QTrace · evidence-led quality management
 
-A small, working web app that shows **one complete quality traceability chain** on a large railway project, modelled on a section like OL31 Vagnhärad (Ostlänken, Sweden):
+A working quality-traceability prototype for rail infrastructure, inspired by a project such as OL31 Vagnhärad. It connects requirements, inspection plans, field decisions, non-conformities and delivery evidence.
 
-```
-Requirement → ITP with hold points → site inspection (mobile + photo) → automatic NCR
-            → containment → disposition (design engineer) → corrective action → verification
-            → KPI dashboard → element handover file (relationshandling)
-```
+> All seeded project data, drawing references, tolerances and approvals are fictitious. QTrace is not affiliated with HOCHTIEF or Trafikverket and is not a certified or production-approved QMS.
 
-It also checks **lime-cement column rig data** automatically: import the rig's CSV export, and any column outside tolerance raises a non-conformity immediately, before the embankment is built on top.
+![Quality workspace](docs/screenshots/dashboard.png)
 
-> **All data is fictitious.** Element codes, drawing references, permit values and people are invented for demonstration. This project is not affiliated with, or endorsed by, any client or contractor.
+## What works
 
-![Dashboard](docs/screenshots/dashboard.png)
-
-## What it demonstrates
-
-| | |
+| Capability | Implemented behavior |
 |---|---|
-| **Hold points enforced by the server** | A failed hold point locks every following ITP activity. The API refuses the request, not only the UI. |
-| **Failed inspection → NCR** | Raised automatically and linked to the element, the ITP activity and the source requirement. Notes are mandatory because they become the NCR description. |
-| **NCR workflow by role** | Containment (inspector or quality) → disposition (**design engineer only**) → correction, root cause and corrective action (quality) → effectiveness check and close (quality). Re-inspection stays locked until a disposition is approved. |
-| **Rig data check** | Depth ≥ design − 0.20 m and binder ≥ 95 % of design (demo values). Out-of-tolerance columns are grouped into one NCR, graded major or minor. |
-| **Traceability** | From one requirement to every site check and every NCR it produced. |
-| **Handover file** | One printable quality file per element, built while the work is done. |
-| **Audit trail** | Who did what, and when. |
+| Work restrictions | Server-enforced hold points and active NCR restrictions, including rig-data findings |
+| NCR decisions | Containment → engineering disposition and conditions → evidenced correction → acceptance inspection → evidenced effectiveness/closure |
+| Rig imports | Atomic CSV validation against a separately approved design baseline; conflicts cannot overwrite measurements |
+| Controlled records | Requirement/ITP draft revisions, independent approval in authenticated mode, elements and manual audit NCRs |
+| Evidence | Linked PDFs and validated images; incomplete records remain visibly incomplete |
+| Handover | Quality approval freezes a versioned ZIP with manifest, evidence and original imports, including SHA-256 hashes |
+| Access | Explicit simulated demo mode, or named local accounts with password hashes, signed sessions and roles |
+| Audit | Named UTC events, change payloads and a verifiable hash chain |
+| Recovery | Online database backup and checksum/integrity-verified restore into a new directory |
+| Interface | Responsive workspace, table search, keyboard navigation, evidence status and project setup |
 
-Swedish terms are shown next to the English ones (*Avvikelse*, *Kontrollplan*, *Stoppunkt*, *Relationshandling*).
+## Run the local demo
 
-| Hold point blocking work | NCR workflow by role |
-|---|---|
-| ![Hold point](docs/screenshots/hold-point.png) | ![NCR](docs/screenshots/ncr-workflow.png) |
-| **Rig data → automatic NCR** | **Requirement traceability** |
-| ![Rig data](docs/screenshots/rig-data.png) | ![Traceability](docs/screenshots/traceability.png) |
+Python 3.12+. Windows:
 
-## Stack
-
-- **Backend:** Python, FastAPI, SQLite (standard-library `sqlite3`, no ORM)
-- **Frontend:** plain HTML, CSS and JavaScript with no build step, served by FastAPI
-- **Deployment:** Docker, plus Caddy (automatic HTTPS) or nginx; systemd unit included
-- **API docs:** generated at `/api/docs`
-- **Tests:** pytest, run by GitHub Actions on every push
-
-```
-app/
-  main.py          API, quality rules (hold points, role-based NCR flow), printable dossier
-  db.py            SQLite schema and demo seed (dates relative to today)
-  static/          index.html, app.js, styles.css
-sample_data/       rig export with 30 columns (3 out of tolerance)
-tests/             API tests for the core rules
-deploy/            Caddyfile, nginx.conf, systemd unit
-docs/              screenshots, deployment guide (Spanish)
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.lock
+.\.venv\Scripts\python.exe scripts/demo.py
 ```
 
-## Run locally
+Linux/macOS: use `.venv/bin/python`. Open **http://127.0.0.1:8010**.
 
-```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-RESET_ON_START=1 uvicorn app.main:app --reload
-# open http://127.0.0.1:8000
-```
+The launcher explicitly selects demo mode. Restart preserves the dataset; the Quality role can reset this disposable demo. Use **Acting as** to demonstrate responsibility boundaries. Legacy sample inspections intentionally lack evidence, so their handovers are not presented as complete.
 
-Or with Docker:
+Docker alternative:
 
 ```bash
 docker compose up -d --build
-# open http://127.0.0.1:8010
 ```
 
-Use the **Acting as** switch in the top bar to change between site inspector, Quality Officer and design engineer. **Reset demo data** (bottom right, click twice) restores the sample data.
+The base Compose file is also a demo, bound to loopback, with reset disabled. An authenticated deployment uses the separate override and named accounts: [operations guide](docs/OPERATIONS.md).
 
-## Tests
+## Interview walkthrough
+
+1. Follow a requirement to its element and ITP.
+2. Open the failed reinforcement hold point on P4. Show the blocked next activity and explain the required engineering decision.
+3. Record disposition conditions, corrective-work evidence and a successful acceptance inspection. Close the NCR only after documented verification.
+4. Import the sample rig CSV: three deviations generate a blocking NCR. Explain that the approved baseline is independent of the import.
+5. Show evidence completeness and the distinction between a live dossier and an approved frozen handover.
+
+The purpose is to demonstrate how engineering judgment and programming can improve traceability and reduce manual reporting within a project's approved tools. It does not establish compliance with OL31 contractual limits.
+
+## Stack and structure
+
+Python / FastAPI / SQLite; browser-native HTML, CSS and JavaScript; Docker with Caddy or nginx; optional systemd. Dependencies are pinned in `requirements.lock`; API documentation is at `/api/docs` (protected in authenticated mode).
+
+See [architecture](docs/ARCHITECTURE.md), [quality rules and KPI definitions](docs/QUALITY_RULES.md), [security boundaries](SECURITY.md), [deployment and recovery](docs/OPERATIONS.md), and [changes](docs/CHANGELOG.md).
+
+## Verification
 
 ```bash
-pip install -r requirements-dev.txt
-pytest -q
+python -m pip install -r requirements-dev.txt
+python -m pytest -q --cov=app --cov-report=term-missing --cov-fail-under=85
+python -m ruff check app scripts tests --select E9,F
+python -m pip_audit -r requirements.lock --no-deps --disable-pip
 ```
 
-## Configuration
+Browser checks:
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `RESET_ON_START` | unset (`1` in compose) | Restore the demo data on every start |
-| `DEMO_RESET_TOKEN` | empty | If set, reset requires the `X-Reset-Token` header (the UI button stops working) |
-| `QMS_DB` | `data/qms.sqlite` | Database path |
-| `QMS_UPLOADS` | `data/uploads` | Inspection photos |
+```bash
+python -m pip install -r requirements-browser.txt
+python -m playwright install chromium
+python scripts/ui_smoke.py
+```
 
-Server deployment with your own domain: see [docs/DESPLIEGUE.md](docs/DESPLIEGUE.md) (in Spanish).
+Windows uses installed Edge; Linux uses headless Chromium. The script runs an isolated local server and database, exercises the NCR/evidence workflow and checks desktop/mobile routes. CI runs API coverage, lint, dependency advisory checks, browser checks and Docker build/health checks.
 
-## Limitations
+## Remaining deployment boundaries
 
-- No real authentication: the role switch simulates users. A production system would use SSO and role-based permissions.
-- SQLite with a single process is enough for a demo. Production would use PostgreSQL and object storage for photos.
-- This is not a replacement for a commercial platform. The point is the process and the data structure, and how sources like rig data or monitoring can feed the quality system directly.
+Local accounts are not enterprise SSO/MFA. The hash chain is not a qualified signature or protection against an administrator rewriting the entire database. Evidence presence does not validate its technical content. Human reviewers still judge engineering conditions, concession authority and effectiveness. File scanning, organizational permissions/retention, external monitoring, backup scheduling and real project acceptance must be configured and verified for a pilot. See the guides for precise limits.
 
-## Author
+## Author and license
 
-Francisco Toral · [Techne Soluciones](https://technesoluciones.es) · Quality management, CE marking and compliance for construction.
+Francisco Toral · [Techne Soluciones](https://technesoluciones.es) · Quality management, CE marking and construction compliance.
 
-## License
-
-[MIT](LICENSE)
+[MIT](LICENSE).
