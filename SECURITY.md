@@ -8,6 +8,7 @@ The default application mode is `authenticated` and startup fails unless named a
 - Server-enforced roles and independent approval of draft baselines/requirements/ITPs in authenticated mode. No implicit privileged role for unknown demo identities.
 - Private APIs, evidence, photos, dossiers, package downloads and OpenAPI schema require authentication outside demo mode.
 - Custom same-origin write header and Origin validation; no permissive CORS. Set `QMS_PUBLIC_ORIGIN` behind HTTPS termination.
+- Field devices: one exact route (`POST /api/telemetry/ingest`) bypasses user sessions and the same-origin header; it requires a per-device bearer token (random 256-bit, stored as SHA-256, shown once, rotatable, revoked on retirement), limits bodies to 4 KB, rejects foreign browser origins and throttles each device to one reading per 30 s. A token only appends readings for its own device: it cannot read data or change any other record. Firmware masks the token in its serial output; treat flashed devices as holding a credential.
 - Login attempt throttling is bounded and process-local. Deploy one worker as documented; add gateway limits for broader protection.
 - Bounded requests/files, actual image decoding, normalization, attachment-only PDF downloads, CSP, anti-framing and no-store responses.
 - Reset is disabled unless explicitly enabled in demo mode. Authenticated mode forbids reset and reset-on-start. Restart preserves data by default.

@@ -4,6 +4,7 @@ Run locally:  uvicorn app.main:app --reload
 """
 
 import html
+import math
 import os
 from collections import Counter
 from contextlib import asynccontextmanager
@@ -19,7 +20,9 @@ from fastapi import (
     UploadFile,
     Query,
 )
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -39,6 +42,7 @@ from .quality import (
 )
 from .rig import import_csv
 from .registers import router as registers_router
+from .telemetry import router as telemetry_router
 from .security import (
     get_user,
     require_role,
@@ -74,10 +78,30 @@ app = FastAPI(
 )
 
 
+def _json_safe(value):
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    return value
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_request, exc):
+    # Rejected NaN/Infinity inputs must produce a 422, not a serialization failure.
+    return JSONResponse(
+        status_code=422,
+        content={"detail": _json_safe(jsonable_encoder(exc.errors()))},
+    )
+
+
 app.add_middleware(Guard)
 app.include_router(auth_router)
 app.include_router(controls_router)
 app.include_router(registers_router)
+app.include_router(telemetry_router)
 
 
 # ---------------------------------------------------------------- API

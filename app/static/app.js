@@ -91,6 +91,8 @@ const routes = [
   [/^#\/requirements$/, requirements, "requirements"],
   [/^#\/req\/(\d+)$/, req, "requirements"],
   [/^#\/rig$/, rig, "rig"],
+  [/^#\/monitoring$/, monitoring, "monitoring"],
+  [/^#\/device\/([a-z0-9._-]+)$/, deviceDetail, "monitoring"],
   [/^#\/log$/, logView, "log"],
 ];
 async function route() {
@@ -102,7 +104,7 @@ async function route() {
     const m = h.match(re);
     if (m) {
       document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.nav === nav));
-      $("#page-label").textContent = {dashboard:"Overview",elements:"Elements & inspections",ncrs:"Non-conformities",requirements:"Requirements",rig:"Production data",log:"Activity & audit",registers:"Project setup"}[nav];
+      $("#page-label").textContent = {dashboard:"Overview",elements:"Elements & inspections",ncrs:"Non-conformities",requirements:"Requirements",rig:"Production data",monitoring:"Field monitoring",log:"Activity & audit",registers:"Project setup"}[nav];
       view.setAttribute("aria-busy", "true");
       view.inert = true;
       delete view.dataset.route;

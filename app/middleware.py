@@ -11,6 +11,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from .security import demo_mode, identity
+from .telemetry import INGEST_MAX_BODY, INGEST_PATH
 
 logger = logging.getLogger("qtrace.access")
 logger.setLevel(logging.INFO)
@@ -31,6 +32,10 @@ class Guard:
         request = Request(scope)
         path = scope["path"]
         status = 500
+        # The only write accepted from outside the browser: devices authenticate with
+        # their own bearer token in the endpoint and are bounded to a tiny body.
+        device_ingest = scope["method"] == "POST" and path == INGEST_PATH
+        limit = INGEST_MAX_BODY if device_ingest else MAX_BODY
 
         async def guarded_send(message):
             nonlocal status
@@ -56,6 +61,7 @@ class Guard:
         try:
             if (
                 not demo_mode()
+                and not device_ingest
                 and (
                     path.startswith(("/api/", "/uploads/", "/dossier/", "/sample/"))
                     or path == "/openapi.json"
@@ -65,7 +71,7 @@ class Guard:
                 identity(request)
             if scope["method"] in {"POST", "PUT", "PATCH", "DELETE"}:
                 # Custom header cannot be submitted by an HTML form; CORS is not enabled.
-                if request.headers.get("X-QTrace-Request") != "1":
+                if not device_ingest and request.headers.get("X-QTrace-Request") != "1":
                     raise HTTPException(403, "Same-origin request header required")
                 origin = request.headers.get("origin")
                 expected_origin = os.getenv(
@@ -80,8 +86,13 @@ class Guard:
                         return
                     body = message.get("body", b"")
                     length += len(body)
-                    if length > MAX_BODY:
-                        raise HTTPException(413, "Request exceeds 10 MB")
+                    if length > limit:
+                        raise HTTPException(
+                            413,
+                            "Device reading exceeds 4 KB"
+                            if device_ingest
+                            else "Request exceeds 10 MB",
+                        )
                     chunks.append(body)
                     if not message.get("more_body", False):
                         break
