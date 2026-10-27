@@ -35,7 +35,7 @@ Phase 1 records device health (battery voltage, signal, uptime). It informs oper
 - A reporting session starts when the random `boot_id` changes, or, for firmware without it, when both uptime and sequence decrease. Session starts are audit events. A repeated sequence number in the current session is acknowledged as a duplicate without storing it; an older missing number arriving late is rejected. Readings closer than 30 s (`QMS_TELEMETRY_MIN_INTERVAL_S`) are refused.
 - Readings are immutable and never edited or deleted through the API.
 - Status: *reporting* if the last reading is within 2.4 × the interval, otherwise *no recent data*. Missed reports count gaps longer than two intervals. For a battery endurance test, the duration of the last session is the result.
-- Battery % is interpolated from a generic LiPo open-circuit curve and the drain rate uses the last two hours; both are estimates, not fuel-gauge measurements.
+- Battery % is interpolated from a generic LiPo open-circuit curve and the drain rate is the average over the whole reporting session (median of the first and last five readings, at least one hour of data), because the flat middle of the LiPo curve makes short recent windows understate the drain; both are estimates, not fuel-gauge measurements.
 
 ### Phase 2 design (schema prepared, not yet active)
 

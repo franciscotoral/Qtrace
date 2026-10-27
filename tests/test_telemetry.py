@@ -314,3 +314,34 @@ def test_migration_from_v4_adds_monitoring_without_touching_records():
         assert con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == count
     assert con.execute("SELECT COUNT(*) FROM devices").fetchone()[0] == 0
     con.close()
+
+
+def test_remaining_time_uses_whole_session_not_the_flat_plateau():
+    start = datetime(2026, 10, 26, 21, 45, tzinfo=timezone.utc)
+    device = {"report_interval_s": 300, "status": "active"}
+    readings = []
+    for i in range(117):
+        hours = i / 12
+        # Fast early drop, then the flat plateau seen in the field test.
+        volts = 4.088 - 0.136 * min(hours, 7.7) / 7.7 - 0.004 * max(0, hours - 7.7)
+        if i % 17 == 5:
+            volts -= 0.02  # transient dip during an LTE transmission
+        readings.append(
+            {
+                "boot": 3,
+                "received_at": (start + timedelta(hours=hours)).isoformat(),
+                "bat_mv": round(volts * 1000),
+                "modem_mv": 3800,
+                "csq": 20,
+            }
+        )
+    now = start + timedelta(hours=9.7)
+    summary = telemetry.session_summary(device, readings, now)
+    expected = (
+        telemetry.battery_pct(4.088)
+        - telemetry.battery_pct(readings[-1]["bat_mv"] / 1000)
+    ) / summary["duration_h"]
+    assert summary["drain_pct_per_h"] == pytest.approx(expected, rel=0.1)
+    assert 25 < summary["remaining_h"] < 60
+    short = telemetry.session_summary(device, readings[:10], start + timedelta(hours=1))
+    assert short["remaining_h"] is None  # under one hour of data
