@@ -1,5 +1,9 @@
 # Change log
 
+## Fix: battery remaining-time estimate (2026-10-27)
+
+- The drain rate now averages the whole reporting session instead of the last two hours, with median-smoothed end points. On the flat LiPo plateau the previous window reported about 0.5 %/h and 130 h remaining for a session that was really draining about 1.75 %/h.
+
 ## Candidate: field device telemetry, phase 1 (2026-10-26)
 
 - Schema v5 (additive): device registry, immutable telemetry and prepared monitoring rules.
