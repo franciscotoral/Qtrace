@@ -263,3 +263,11 @@ select{min-width:0}.form{gap:14px}.form label{gap:7px}.form input[type=text]{fon
  .work-queue-item{flex-direction:column;gap:7px}
  .work-queue-side{width:100%;justify-content:space-between}
 }
+
+
+/* In-page navigation for the long project-configuration workspace. */
+.setup-jumps{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:12px 15px;border:1px solid var(--line);background:var(--surface);border-radius:var(--r)}
+.setup-jumps > span{margin-right:6px}
+.setup-jumps a{border:1px solid var(--line);background:var(--sunk);color:var(--ink);padding:7px 10px;border-radius:999px;text-decoration:none;font-size:12px;font-weight:600}
+.setup-jumps a:hover,.setup-jumps a:focus-visible{border-color:var(--spruce-2);color:var(--spruce)}
+#view [id^="setup-section-"]{scroll-margin-top:20px}
