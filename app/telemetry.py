@@ -10,7 +10,8 @@ import hmac
 import math
 import os
 import secrets
-from datetime import datetime, timedelta, timezone
+import statistics
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import Field, field_validator
@@ -354,19 +355,24 @@ def session_summary(device, readings, now=None):
         for a, b in zip(times, times[1:])
         if (b - a).total_seconds() > 2 * interval
     )
-    # Drain rate over the most recent two hours of the session.
-    window = [
+    # Drain rate over the whole session. A LiPo spends most of its charge on a flat
+    # voltage plateau, so a short recent window understates the drain and inflates the
+    # remaining time. Each end uses the median of up to five readings to absorb the
+    # few-millivolt dips caused by radio transmissions.
+    charge = [
         (t, battery_pct(reading_volts(r)))
         for t, r in zip(times, readings)
-        if (times[-1] - t) <= timedelta(hours=2) and reading_volts(r) is not None
+        if reading_volts(r) is not None
     ]
-    if len(window) >= 2:
-        span_h = (window[-1][0] - window[0][0]).total_seconds() / 3600
-        drop = window[0][1] - window[-1][1]
-        if span_h >= 0.5 and drop > 0:
-            rate = drop / span_h
+    if len(charge) >= 2:
+        span_h = (charge[-1][0] - charge[0][0]).total_seconds() / 3600
+        k = min(5, len(charge) // 2)
+        start = statistics.median(p for _, p in charge[:k])
+        end = statistics.median(p for _, p in charge[-k:])
+        if span_h >= 1 and start - end > 0:
+            rate = (start - end) / span_h
             summary["drain_pct_per_h"] = round(rate, 2)
-            summary["remaining_h"] = round(window[-1][1] / rate, 1)
+            summary["remaining_h"] = round(end / rate, 1)
     return summary
 
 

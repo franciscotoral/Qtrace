@@ -14,7 +14,8 @@
   <div class="bar-in">
     <a class="brand" href="#/dashboard"><span class="logo" aria-hidden="true"></span>QTrace<span class="brand-sub">Quality workspace</span></a>
     <p class="nav-label">PROJECT WORKSPACE</p>
-    <nav class="nav" aria-label="Main">
+    <button type="button" id="mobile-menu-toggle" class="mobile-menu-toggle" aria-controls="main-nav" aria-expanded="false">Menu</button>
+    <nav class="nav" id="main-nav" aria-label="Main">
       <a href="#/dashboard" data-nav="dashboard">Dashboard</a>
       <a href="#/elements" data-nav="elements">Elements</a>
       <a href="#/ncrs" data-nav="ncrs">NCRs</a>
@@ -43,6 +44,7 @@
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <script src="/workspace.js"></script>
 <script src="/monitoring.js"></script>
+<script src="/ux.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
