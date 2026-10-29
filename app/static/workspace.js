@@ -4,6 +4,8 @@
 function showLogin() {
   document.querySelector(".who").hidden = true;
   document.querySelector("#reset").hidden = true;
+  document.querySelector("#main-nav").hidden = true;
+  document.querySelector("#mobile-menu-toggle").hidden = true;
   document.querySelector("#view").innerHTML = `<section class="panel login-card"><span class="eyebrow">QTRACE · QUALITY WORKSPACE</span><h1>Welcome back</h1><p class="muted">Sign in to review records and approve work with your named account.</p><form id="login-form" class="form"><label>Username<input name="username" autocomplete="username" required maxlength="100"></label><label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label><button class="btn pri">Sign in</button><p id="login-error" role="alert"></p></form></section>`;
   document.querySelector("#login-form").addEventListener("submit", async event => {
     event.preventDefault();
@@ -53,7 +55,7 @@ function wireElementControls(element) {
 
 function enhanceTables() {
   view.querySelectorAll("table").forEach((table,index) => {
-    if (!table.tBodies[0] || table.tBodies[0].rows.length < 4) return;
+    if (!table.tBodies[0] || table.tBodies[0].rows.length < 4 || table.closest(".ncr-table-panel")) return;
     const toolbar = document.createElement("div"); toolbar.className = "table-tools";
     toolbar.innerHTML = `<label for="filter-${index}">Find in this table<input type="search" id="filter-${index}" placeholder="Search records…"></label><span class="small muted" role="status"></span>`;
     table.closest(".tbl")?.before(toolbar);
@@ -96,6 +98,7 @@ async function registersView() {
     <section class="panel"><h2>Add an element</h2><form id="element-form" class="form">${field("code","Element code")}${field("name","Name")}${field("package","Work package")}${field("chainage","Chainage / location")}<label>Applicable ITP<select name="itp_id">${itps.filter(i=>i.status==="approved").map(i=>option(i.id,`${i.code} · revision ${i.revision}`)).join("")}</select></label><button type="submit" class="btn pri" ${USER !== "quality" ? "disabled" : ""}>Create element</button></form></section>
     <section class="panel"><h2>Register an ITP revision</h2><p class="small muted">Create a new revision with its source requirements and required evidence. The final activity must be a hold point.</p><form id="itp-form" class="form">${field("code","Unique ITP code")}${field("title","Title")}${field("revision","Revision","A")}<label>Element type<select name="applies_to">${["foundation","kc_area","tunnel_section","other"].map(x=>option(x,x.replaceAll("_"," "))).join("")}</select></label><div id="itp-activities"></div><button type="button" id="add-activity" class="btn">Add activity</button><button type="submit" class="btn pri" ${USER !== "quality" ? "disabled" : ""}>Register ITP revision</button></form></section>
   </div>`;
+  organizeProjectSetup();
   const drafts=[...requirements.filter(r=>r.status==="draft").map(r=>({...r,kind:"requirements"})),...itps.filter(r=>r.status==="draft").map(r=>({...r,kind:"itps"}))];
   view.insertAdjacentHTML("beforeend",`<section class="panel"><h2>Revisions awaiting approval</h2><p class="small muted">Authenticated mode requires a different reviewer. Existing elements retain their original ITP revision.</p>${drafts.length?drafts.map(r=>`<div class="mini"><b>${esc(r.code)} · revision ${esc(r.revision)}</b><span>${esc(r.title)}</span>${USER!=="inspector"?`<button class="btn sm" data-approve-record="${r.kind}/${r.id}">Approve revision</button>`:""}</div>`).join(""):'<p class="muted">No draft requirements or ITPs.</p>'}</section>`);
   view.querySelectorAll("[data-approve-record]").forEach(button=>button.addEventListener("click",async()=>{button.disabled=true;try{await api(`/api/registers/${button.dataset.approveRecord}/approve`,{method:"POST"});toast("Revision approved");registersView();}catch(error){toast(error.message,true);button.disabled=false;}}));

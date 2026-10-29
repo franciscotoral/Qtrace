@@ -132,7 +132,7 @@ window.addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); })
 
 /* ---------------- dashboard ---------------- */
 async function dashboard() {
-  const d = await api("/api/dashboard");
+  const [d, ncrList] = await Promise.all([api("/api/dashboard"), api("/api/ncrs")]);
   const k = d.kpi;
   const weeks = d.weeks;
   const max = Math.max(2, ...weeks.map((w) => Math.max(w.raised, w.closed)));
@@ -150,7 +150,7 @@ async function dashboard() {
   view.innerHTML = `
   <div class="head"><div><span class="eyebrow">OL31 Vagnhärad · quality status</span><h1>Quality dashboard</h1></div>
     <span class="muted small mono">${esc(META.today)}</span></div>
-  <div class="overview-note"><span class="eyebrow">QUALITY AT A GLANCE</span><p>Follow the evidence. Resolve deviations. Release work with confidence.</p><a class="btn sm" href="#/ncrs">Review non-conformities →</a></div>
+  ${renderActionBoard(ncrList)}
   <div class="kpis">
     <a class="kpi ${k.open_ncrs ? "warn" : ""}" href="#/ncrs"><span class="v">${k.open_ncrs}</span><span class="l">Open NCRs · ${k.major_open} major</span></a>
     <a class="kpi ${k.overdue ? "bad" : ""}" href="#/ncrs"><span class="v">${k.overdue}</span><span class="l">Overdue NCRs</span></a>
@@ -274,24 +274,27 @@ function wireInspect(e) {
     f.querySelectorAll("[data-r]").forEach((r) => r.addEventListener("click", () => {
       result = r.dataset.r;
       f.querySelectorAll("[data-r]").forEach((x) => x.classList.toggle("on", x === r));
-      f.querySelector("[data-save]").disabled = false;
       f.querySelector(`#nh-${id}`).textContent = result === "fail" ? "– required: becomes the NCR description" : "– measurements, location, what you checked";
     }));
+    const refreshInspection = enhanceInspectionForm(f, id);
     f.querySelector("[data-cancel]").addEventListener("click", () => { f.hidden = true; b.hidden = false; });
     f.querySelector("[data-save]").addEventListener("click", async (ev) => {
+      refreshInspection();
+      if (ev.target.disabled) return;
       const fd = new FormData();
       fd.append("element_id", e.id); fd.append("itp_item_id", id); fd.append("result", result);
       fd.append("notes", f.querySelector(`#n-${id}`).value);
       const file = f.querySelector(`#p-${id}`).files[0];
       if (file) fd.append("photo", file);
       ev.target.disabled = true;
+      ev.target.textContent = "Saving inspection…";
       try {
         const evidence = f.querySelector(`#ev-${id}`).files[0];
         if (evidence) fd.append("evidence_id", await uploadEvidence(evidence, e.id, id));
         const r = await api("/api/inspections", { body: fd });
         if (r.ncr) { toast(`Inspection failed – ${r.ncr.code} raised automatically`); location.hash = `#/ncr/${r.ncr.id}`; }
         else { toast(it.point_type === "H" ? "Hold point released" : "Inspection recorded"); route(); }
-      } catch (err) { toast(err.message, true); ev.target.disabled = false; }
+      } catch (err) { toast(err.message, true); ev.target.textContent = "Save inspection"; refreshInspection(); }
     });
   }));
 }
@@ -303,13 +306,17 @@ async function ncrs() {
   view.innerHTML = `
   <div class="head"><div><span class="eyebrow">Non-conformity register</span><h1>NCRs <span class="sv">Avvikelser</span></h1></div>
     <div class="row small muted">${list.filter((n) => n.status !== "closed").length} open · ${list.length} total</div></div>
-  <section class="panel"><div class="tbl"><table><thead><tr><th>Code</th><th>Title</th><th>Element</th><th>Source</th><th>Severity</th><th>Status</th><th>Due</th></tr></thead><tbody>
+  ${renderNcrToolbar()}
+  <section class="panel ncr-table-panel"><div class="tbl"><table><thead><tr><th>Code</th><th>Title</th><th>Element</th><th>Source</th><th>Severity</th><th>Status</th><th>Due</th></tr></thead><tbody>
   ${list.map((n) => {
     const late = n.status !== "closed" && n.due_date < today;
     return `<tr class="click" data-href="#/ncr/${n.id}"><td class="mono"><b>${esc(n.code)}</b></td><td>${esc(n.title)}</td><td class="mono small">${esc(n.element || "–")}</td><td class="small">${esc(SRC[n.source])}</td><td>${sev(n.severity)}</td><td>${chip(n.status)}</td><td class="num small" style="${late ? "color:var(--bad);font-weight:700" : ""}">${n.status === "closed" ? "–" : esc(n.due_date) + (late ? " · late" : "")}</td></tr>`;
   }).join("")}
-  </tbody></table></div></section>`;
+  </tbody></table></div></section>
+  ${renderNcrMobileCards(list)}
+  <p class="empty" id="ncr-no-results" hidden>No NCRs match these filters.</p>`;
   wireRows();
+  wireNcrFilters(list);
 }
 
 const ROLE_FOR = { open: ["inspector", "quality"], contained: ["engineer"], dispositioned: ["quality"], action: ["quality"] };
@@ -386,7 +393,7 @@ function nextStepForm(n) {
   if (n.status === "dispositioned" && n.disposition === "reject") fields += '<label class="row"><input type="checkbox" id="replacement-confirmed"> Rejected work has been replaced; evidence attached</label>';
   if (n.release_conditions) fields = `<div class="callout info"><b>Acceptance conditions</b>${esc(n.release_conditions)}</div>` + fields;
   const btn = { open: "Record containment", contained: "Approve disposition", dispositioned: "Record action", action: "Verify and close" }[n.status];
-  return `<div class="panel" style="background:var(--sunk)">
+  return `<div class="panel ncr-next-step">
     <div class="panel-h"><h3>Next step: ${esc(STATUS[STEPS[STEPS.indexOf(n.status) + 1]][0])}</h3><span class="small muted">by ${who}</span></div>
     ${allowed ? `<div class="form">${fields}<div><button class="btn pri" id="adv">${btn}</button></div></div>`
       : `<div class="callout info"><span>You are acting as <b>${esc(META.users[USER].role)}</b>. This step belongs to the <b>${who}</b>.</span><div class="row">${roles.map((r) => `<button class="btn sm" data-switch="${r}">Switch to ${ROLE_NAME[r]}</button>`).join("")}</div></div>`}
@@ -489,10 +496,11 @@ async function rig() {
         ${r.errors.length ? `<span class="small">${r.errors.map(esc).join("<br>")}</span>` : ""}</div>`;
       toast(r.ncr ? `${r.ncr.code} raised from rig data` : "Rig data imported");
     } catch (err) { $("#kcres").textContent = err.message; $("#kcres").className = "callout bad pre"; toast("Import rejected; no rows saved", true); }
-    finally { $("#kcup").disabled = false; $("#kcsample").disabled = false; }
+    finally { $("#kcup").disabled = $("#kcup").dataset.preflightOk !== "1"; $("#kcsample").disabled = false; }
   };
   $("#kcup").addEventListener("click", () => { const f = $("#kcfile").files[0]; if (!f) return toast("Choose a CSV file first", true); send(f, f.name); });
   $("#kcsample").addEventListener("click", async () => { const r = await fetch("/sample/kc_rig_export.csv"); send(await r.blob(), "kc_rig_export.csv"); });
+  wireRigPreflight();
 }
 
 function stripChart(cols, val, limit, unit, lo, hi) {
@@ -532,6 +540,9 @@ async function boot() {
   $(".who").hidden = SESSION.mode !== "demo";
   $("#signout").hidden = SESSION.mode === "demo";
   $("#reset").hidden = !META.reset_enabled;
+  $("#main-nav").hidden = false;
+  $("#mobile-menu-toggle").hidden = false;
+  installMobileNav();
   $("#mode-banner").textContent = SESSION.mode === "demo" ? "DEMONSTRATION · Fictitious project data and simulated approvals" : "AUTHENTICATED WORKSPACE · Named approvals and controlled evidence";
   $("#session-label").textContent = SESSION.mode === "demo" ? "Demo workspace" : SESSION.user.name;
   paintUser();

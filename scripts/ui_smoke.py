@@ -116,6 +116,19 @@ def main():
                         )
                     ).to_be_visible()
                     expect(page.locator(".chart svg")).to_be_visible()
+                    # Task-focused dashboard and NCR filters.
+                    page.goto(base + "/#/dashboard")
+                    expect(page.get_by_role("heading", name="My actions")).to_be_visible()
+                    page.goto(base + "/#/ncrs")
+                    expect(page.locator("#ncr-count")).to_contain_text("records")
+                    page.locator("#ncr-mine").check()
+                    expect(page.locator("#ncr-count")).to_contain_text("records")
+                    page.locator("#ncr-status").select_option("closed")
+                    expect(page.locator("#ncr-count")).to_contain_text("0 of")
+                    page.locator("#ncr-clear").click()
+                    expect(page.locator("#ncr-query")).to_have_value("")
+                    page.goto(base + "/#/registers")
+                    expect(page.locator(".setup-jumps a")).to_have_count(5)
                     page.goto(base + "/#/element/3")
                     expect(
                         page.get_by_role(
@@ -123,6 +136,7 @@ def main():
                         )
                     ).to_be_visible()
                     page.get_by_role("button", name="Record inspection").first.click()
+                    expect(page.get_by_role("button", name="Save inspection")).to_be_disabled()
                     page.get_by_role("button", name="Fail", exact=True).click()
                     page.locator('textarea[id^="n-"]').fill(
                         "Pile toe above approved level; area isolated"
@@ -208,6 +222,16 @@ def main():
                         )
                     ).to_be_visible()
                     page.goto(base + "/#/rig")
+                    expect(page.locator("#kcup")).to_be_disabled()
+                    page.locator("#kcfile").set_input_files({
+                        "name": "invalid.csv",
+                        "mimeType": "text/csv",
+                        "buffer": b"wrong,columns\n1,2\n",
+                    })
+                    expect(page.locator("#kcfile + p")).to_contain_text(
+                        "header mismatch"
+                    )
+                    expect(page.locator("#kcup")).to_be_disabled()
                     page.get_by_role(
                         "button", name="Import sample export (30 columns)"
                     ).click()
@@ -223,6 +247,16 @@ def main():
                     )
                     expect(page.locator("#toast")).to_be_hidden(timeout=10000)
                     page.set_viewport_size({"width": 390, "height": 844})
+                    page.goto(base + "/#/dashboard")
+                    menu = page.locator("#mobile-menu-toggle")
+                    expect(menu).to_be_visible()
+                    expect(page.locator("#main-nav")).to_be_hidden()
+                    menu.click()
+                    expect(page.locator("#main-nav")).to_be_visible()
+                    expect(menu).to_have_attribute("aria-expanded", "true")
+                    page.locator('#main-nav a[data-nav="ncrs"]').click()
+                    expect(page.locator("#main-nav")).to_be_hidden()
+                    expect(page.locator(".ncr-cards")).to_be_visible()
                     for route in [
                         "dashboard",
                         "elements",
