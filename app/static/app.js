@@ -496,7 +496,7 @@ async function rig() {
         ${r.errors.length ? `<span class="small">${r.errors.map(esc).join("<br>")}</span>` : ""}</div>`;
       toast(r.ncr ? `${r.ncr.code} raised from rig data` : "Rig data imported");
     } catch (err) { $("#kcres").textContent = err.message; $("#kcres").className = "callout bad pre"; toast("Import rejected; no rows saved", true); }
-    finally { $("#kcup").disabled = false; $("#kcsample").disabled = false; }
+    finally { $("#kcup").disabled = $("#kcup").dataset.preflightOk !== "1"; $("#kcsample").disabled = false; }
   };
   $("#kcup").addEventListener("click", () => { const f = $("#kcfile").files[0]; if (!f) return toast("Choose a CSV file first", true); send(f, f.name); });
   $("#kcsample").addEventListener("click", async () => { const r = await fetch("/sample/kc_rig_export.csv"); send(await r.blob(), "kc_rig_export.csv"); });
