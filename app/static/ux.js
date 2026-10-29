@@ -152,6 +152,7 @@ function wireRigPreflight() {
   const button = document.getElementById("kcup");
   if (!input || !button) return;
   button.disabled = true;
+  button.dataset.preflightOk = "0";
   const status = document.createElement("p");
   status.className = "small muted";
   status.setAttribute("role", "status");
@@ -160,6 +161,7 @@ function wireRigPreflight() {
   const expected = ["column_no", "installed_on", "design_depth_m", "depth_m", "design_binder_kg_m", "binder_kg_m"];
   input.addEventListener("change", async () => {
     button.disabled = true;
+    button.dataset.preflightOk = "0";
     const file = input.files?.[0];
     if (!file) { status.textContent = "No file selected."; return; }
     if (file.size > 2 * 1024 * 1024) { status.textContent = "File exceeds the 2 MB import limit."; status.className = "small ncr-late"; return; }
@@ -175,6 +177,7 @@ function wireRigPreflight() {
       return;
     }
     status.textContent = `${file.name} · ${(file.size / 1024).toFixed(1)} KB · header recognised. The server will validate all rows before importing.`;
+    button.dataset.preflightOk = "1";
     button.disabled = false;
   });
 }
