@@ -123,3 +123,58 @@ function enhanceInspectionForm(f, id) {
   update();
   return update;
 }
+
+function organizeProjectSetup() {
+  const grid = view.querySelector(".grid.g2e");
+  const panels = grid ? Array.from(grid.children).filter(el => el.matches("section.panel")) : [];
+  if (!panels.length) return;
+  const nav = document.createElement("nav");
+  nav.className = "setup-jumps";
+  nav.setAttribute("aria-label", "Project setup sections");
+  nav.innerHTML = `<span class="small muted">Jump to</span>${panels.map((panel, i) => {
+    panel.id = `setup-section-${i + 1}`;
+    return `<a href="#${panel.id}">${esc(panel.querySelector("h2")?.textContent || `Section ${i + 1}`)}</a>`;
+  }).join("")}`;
+  view.querySelector(".head")?.after(nav);
+  nav.addEventListener("click", event => {
+    const a = event.target.closest("a");
+    if (!a) return;
+    event.preventDefault();
+    const section = view.querySelector(a.getAttribute("href"));
+    section?.scrollIntoView({ behavior: "smooth", block: "start" });
+    section?.querySelector("h2")?.setAttribute("tabindex", "-1");
+    section?.querySelector("h2")?.focus({ preventScroll: true });
+  });
+}
+
+function wireRigPreflight() {
+  const input = document.getElementById("kcfile");
+  const button = document.getElementById("kcup");
+  if (!input || !button) return;
+  button.disabled = true;
+  const status = document.createElement("p");
+  status.className = "small muted";
+  status.setAttribute("role", "status");
+  status.textContent = "Choose a CSV file to check its size and header before importing.";
+  input.after(status);
+  const expected = ["column_no", "installed_on", "design_depth_m", "depth_m", "design_binder_kg_m", "binder_kg_m"];
+  input.addEventListener("change", async () => {
+    button.disabled = true;
+    const file = input.files?.[0];
+    if (!file) { status.textContent = "No file selected."; return; }
+    if (file.size > 2 * 1024 * 1024) { status.textContent = "File exceeds the 2 MB import limit."; status.className = "small ncr-late"; return; }
+    if (!file.size) { status.textContent = "The selected file is empty."; status.className = "small ncr-late"; return; }
+    status.textContent = "Checking CSV header…";
+    status.className = "small muted";
+    const firstLine = (await file.slice(0, 8192).text()).replace(/^\uFEFF/, "").split(/\r?\n/)[0];
+    if (input.files?.[0] !== file) return;
+    const columns = firstLine.split(",").map(v => v.trim().replace(/^"|"$/g, "").toLowerCase());
+    if (columns.length !== expected.length || expected.some(s => !columns.includes(s))) {
+      status.textContent = "CSV header mismatch. Check the six required columns shown above; no data was sent.";
+      status.className = "small ncr-late";
+      return;
+    }
+    status.textContent = `${file.name} · ${(file.size / 1024).toFixed(1)} KB · header recognised. The server will validate all rows before importing.`;
+    button.disabled = false;
+  });
+}
