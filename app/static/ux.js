@@ -2,14 +2,15 @@
 /* QTrace UX helpers: role queues, responsive NCR filtering and field-form feedback. */
 
 function renderActionBoard(list) {
-  const role = META.users[USER]?.role || USER;
+  const role = USER;
+  const roleLabel = META.users[USER]?.role || USER;
   const needs = { inspector: ["open"], quality: ["open", "dispositioned", "action"], engineer: ["contained"] };
   const nextAction = { open: "Record containment", contained: "Approve engineering disposition", dispositioned: "Document corrective action", action: "Verify effectiveness and close" };
   const tasks = list.filter(n => (needs[role] || []).includes(n.status))
     .sort((a, b) => Number(b.due_date && b.due_date < META.today) - Number(a.due_date && a.due_date < META.today) || String(a.due_date || "9999").localeCompare(String(b.due_date || "9999")));
   const urgent = list.filter(n => n.status !== "closed" && n.due_date && n.due_date < META.today).length;
   return `<section class="panel work-queue" aria-label="My actions">
-    <div class="panel-h"><div><span class="eyebrow">ROLE-BASED WORKLIST</span><h2>My actions <span class="muted small">· ${esc(role)}</span></h2></div>
+    <div class="panel-h"><div><span class="eyebrow">ROLE-BASED WORKLIST</span><h2>My actions <span class="muted small">· ${esc(roleLabel)}</span></h2></div>
       <a class="btn sm" href="#/ncrs">Open NCR register →</a></div>
     <p class="small muted">Decisions currently awaiting your role. These are not personal assignments.</p>
     ${tasks.length ? `<div class="work-queue-list">${tasks.slice(0, 5).map(n => `<a class="work-queue-item" href="#/ncr/${n.id}">
@@ -52,7 +53,7 @@ function wireNcrFilters(list) {
   const count = document.getElementById("ncr-count");
   const empty = document.getElementById("ncr-no-results");
   const clear = document.getElementById("ncr-clear");
-  const role = META.users[USER]?.role || USER;
+  const role = USER;
   const allowed = { inspector: ["open"], quality: ["open", "dispositioned", "action"], engineer: ["contained"] }[role] || [];
   function update() {
     const [query, status, severity, source, mine, overdue] = controls;
