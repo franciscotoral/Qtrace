@@ -4,6 +4,8 @@
 function showLogin() {
   document.querySelector(".who").hidden = true;
   document.querySelector("#reset").hidden = true;
+  document.querySelector("#main-nav").hidden = true;
+  document.querySelector("#mobile-menu-toggle").hidden = true;
   document.querySelector("#view").innerHTML = `<section class="panel login-card"><span class="eyebrow">QTRACE · QUALITY WORKSPACE</span><h1>Welcome back</h1><p class="muted">Sign in to review records and approve work with your named account.</p><form id="login-form" class="form"><label>Username<input name="username" autocomplete="username" required maxlength="100"></label><label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label><button class="btn pri">Sign in</button><p id="login-error" role="alert"></p></form></section>`;
   document.querySelector("#login-form").addEventListener("submit", async event => {
     event.preventDefault();
@@ -53,7 +55,7 @@ function wireElementControls(element) {
 
 function enhanceTables() {
   view.querySelectorAll("table").forEach((table,index) => {
-    if (!table.tBodies[0] || table.tBodies[0].rows.length < 4) return;
+    if (!table.tBodies[0] || table.tBodies[0].rows.length < 4 || table.closest(".ncr-table-panel")) return;
     const toolbar = document.createElement("div"); toolbar.className = "table-tools";
     toolbar.innerHTML = `<label for="filter-${index}">Find in this table<input type="search" id="filter-${index}" placeholder="Search records…"></label><span class="small muted" role="status"></span>`;
     table.closest(".tbl")?.before(toolbar);
