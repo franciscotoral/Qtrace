@@ -500,6 +500,7 @@ async function rig() {
   };
   $("#kcup").addEventListener("click", () => { const f = $("#kcfile").files[0]; if (!f) return toast("Choose a CSV file first", true); send(f, f.name); });
   $("#kcsample").addEventListener("click", async () => { const r = await fetch("/sample/kc_rig_export.csv"); send(await r.blob(), "kc_rig_export.csv"); });
+  wireRigPreflight();
 }
 
 function stripChart(cols, val, limit, unit, lo, hi) {
