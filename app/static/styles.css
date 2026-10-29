@@ -208,3 +208,58 @@ select{min-width:0}.form{gap:14px}.form label{gap:7px}.form input[type=text]{fon
 .token-value{display:block;padding:8px 10px;background:var(--surface);border:1px solid var(--line);border-radius:6px;overflow-wrap:anywhere;user-select:all}
 .panel dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:0}.panel dt{color:var(--muted)}.panel dd{margin:0;overflow-wrap:anywhere}
 .legend{flex-wrap:wrap}
+
+
+/* UX workstream: actionable dashboard, filterable NCRs and field-friendly mobile navigation. */
+.mobile-menu-toggle{display:none;background:#e8d3a2;border:0;border-radius:7px;padding:10px 14px;color:#173b31;font:650 14px var(--sans);cursor:pointer;min-height:44px}
+.work-queue{border-top:3px solid var(--spruce-2);gap:9px}
+.work-queue > .panel-h{align-items:center}
+.work-queue .panel-h h2{font-size:20px}
+.work-queue > p{margin:0}
+.work-queue-list{display:grid;gap:0;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.work-queue-item{display:flex;gap:16px;justify-content:space-between;align-items:center;background:var(--surface);color:var(--ink);padding:13px 15px;text-decoration:none;border-bottom:1px solid var(--line);min-width:0}
+.work-queue-item:last-child{border-bottom:0}
+.work-queue-item:hover,.work-queue-item:focus-visible{background:var(--sunk)}
+.work-queue-main{display:grid;gap:3px;min-width:0}
+.work-queue-main b{font-size:14px;overflow-wrap:anywhere}
+.work-queue-side{display:flex;align-items:center;gap:14px;flex-shrink:0}
+.work-queue-footer{display:flex;flex-wrap:wrap;gap:8px 20px;font:12px var(--mono);color:var(--muted)}
+.ncr-filters{display:flex;align-items:flex-end;flex-wrap:wrap;gap:10px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
+.ncr-filters label{font-size:12px;flex:1 1 140px;min-width:125px}
+.ncr-filters label:first-child{flex:2 1 240px}
+.ncr-filters input[type=search],.ncr-filters select{min-height:42px}
+.ncr-filters .ncr-check{display:flex;flex:0 0 auto;min-width:0;gap:8px;align-items:center;min-height:42px;padding:0 8px;cursor:pointer;font-weight:500}
+.ncr-check input{width:17px;height:17px;accent-color:var(--spruce-2)}
+.ncr-filters .btn{min-height:42px}
+.ncr-filters .ncr-count{display:flex;align-items:center;min-height:42px;font-variant-numeric:tabular-nums}
+.ncr-cards{display:none}
+.ncr-mobile-record{padding:15px;display:grid;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:10px;color:var(--ink);text-decoration:none;min-width:0}
+.ncr-mobile-record:hover,.ncr-mobile-record:focus-visible{border-color:var(--spruce-2);box-shadow:0 0 0 2px var(--spruce-soft)}
+.ncr-mobile-record strong{font-size:15px;line-height:1.35;overflow-wrap:anywhere}
+.ncr-late{color:var(--bad);font-size:12px;font-weight:700}
+.ncr-next-step{border-left:4px solid var(--signal);background:var(--surface)}
+.ncr-next-step h3{font-size:16px}
+@media(max-width:700px){
+ .bar-in{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px;min-height:0}
+ .brand{grid-column:1;grid-row:1}
+ .mobile-menu-toggle{display:inline-flex;grid-column:2;grid-row:1;align-items:center;justify-content:center}
+ .who{grid-column:1/-1;grid-row:2;justify-self:start;max-width:100%;flex-wrap:wrap}
+ .nav{display:none;grid-column:1/-1;grid-row:3;flex-direction:column;overflow:visible;gap:3px;flex-basis:auto;padding:6px 0 0;border-top:1px solid #45675c}
+ .nav.is-open{display:flex}
+ .nav a{display:block;padding:12px 14px;min-height:44px;border-radius:6px;font-size:14px;white-space:normal}
+ .nav a.on{background:#28564b;box-shadow:inset 3px 0 #e4bb60}
+ .ncr-table-panel{display:none}
+ .ncr-cards{display:grid;gap:10px}
+ .ncr-filters{gap:9px;padding:12px}
+ .ncr-filters label{flex:1 1 calc(50% - 9px)}
+ .ncr-filters label:first-child{flex-basis:100%}
+ .ncr-filters .ncr-check{flex:1 1 calc(50% - 9px)}
+ .work-queue-item{align-items:flex-start;padding:12px}
+ .work-queue-side{gap:6px}
+}
+@media(max-width:390px){
+ .ncr-filters label{flex-basis:100%}
+ .ncr-filters .ncr-check{flex-basis:100%}
+ .work-queue-item{flex-direction:column;gap:7px}
+ .work-queue-side{width:100%;justify-content:space-between}
+}
