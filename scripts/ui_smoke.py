@@ -127,6 +127,8 @@ def main():
                     expect(page.locator("#ncr-count")).to_contain_text("0 of")
                     page.locator("#ncr-clear").click()
                     expect(page.locator("#ncr-query")).to_have_value("")
+                    page.goto(base + "/#/registers")
+                    expect(page.locator(".setup-jumps a")).to_have_count(5)
                     page.goto(base + "/#/element/3")
                     expect(
                         page.get_by_role(
@@ -220,6 +222,16 @@ def main():
                         )
                     ).to_be_visible()
                     page.goto(base + "/#/rig")
+                    expect(page.locator("#kcup")).to_be_disabled()
+                    page.locator("#kcfile").set_input_files({
+                        "name": "invalid.csv",
+                        "mimeType": "text/csv",
+                        "buffer": b"wrong,columns\n1,2\n",
+                    })
+                    expect(page.locator("#kcfile + p")).to_contain_text(
+                        "header mismatch"
+                    )
+                    expect(page.locator("#kcup")).to_be_disabled()
                     page.get_by_role(
                         "button", name="Import sample export (30 columns)"
                     ).click()
