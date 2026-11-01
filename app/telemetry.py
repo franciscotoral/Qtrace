@@ -7,6 +7,7 @@ chain; individual readings do not.
 
 import hashlib
 import hmac
+import json
 import math
 import os
 import secrets
@@ -45,15 +46,31 @@ def token_digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def battery_pct(volts):
+def battery_pct(volts, curve=None):
+    """Interpolate charge from a voltage curve [(volts, %), …] ordered high → low."""
     if volts is None:
         return None
-    if volts >= LIPO_CURVE[0][0]:
+    curve = curve or LIPO_CURVE
+    if volts >= curve[0][0]:
         return 100.0
-    for (v1, p1), (v2, p2) in zip(LIPO_CURVE, LIPO_CURVE[1:]):
+    for (v1, p1), (v2, p2) in zip(curve, curve[1:]):
         if volts >= v2:
+            if v1 == v2:
+                return float(p2)
             return round(p2 + (p1 - p2) * (volts - v2) / (v1 - v2), 1)
     return 0.0
+
+
+def _field(device, key, default=None):
+    """Read a column from a sqlite3.Row or a plain dict, tolerating older shapes."""
+    if device is None:
+        return default
+    return device[key] if key in device.keys() else default
+
+
+def device_curve(device):
+    raw = _field(device, "battery_curve")
+    return [tuple(point) for point in json.loads(raw)] if raw else None
 
 
 def dew_point_c(air_c, rh_pct):
@@ -64,7 +81,26 @@ def dew_point_c(air_c, rh_pct):
     return round(243.12 * gamma / (17.62 - gamma), 2)
 
 
-def reading_volts(row):
+def is_external(row, device=None):
+    """True when the reading was taken on external (USB) power.
+
+    New firmware reports ``ext_power``. For older readings it is inferred: a device
+    known to have a battery ADC that reports no battery voltage is on USB, because
+    the T-SIM boards disconnect the battery divider while USB is connected.
+    """
+    if row.get("ext_power") is not None:
+        return bool(row["ext_power"])
+    return bool(
+        _field(device, "battery_adc")
+        and row.get("bat_mv") is None
+        and row.get("modem_mv") is not None
+    )
+
+
+def reading_volts(row, device=None):
+    """Battery voltage of a reading, or None when it cannot represent the battery."""
+    if is_external(row, device):
+        return None
     for key in ("bat_mv", "modem_mv"):
         value = row.get(key)
         if value is not None and VALID_MV[0] <= value <= VALID_MV[1]:
@@ -89,6 +125,8 @@ class Reading(StrictModel):
     surface_c: float | None = Field(default=None, ge=-40, le=125)
     air_c: float | None = Field(default=None, ge=-40, le=85)
     rh_pct: float | None = Field(default=None, ge=0, le=100)
+    ext_power: bool | None = None
+    low_battery: bool = False
 
     @field_validator("csq")
     @classmethod
@@ -166,8 +204,13 @@ def ingest(body: Reading, request: Request, con=Depends(get_con, scope="function
         boot += 1
     values = body.model_dump(exclude={"device", "token", "boot_id"})
     values["dew_point_c"] = dew_point_c(body.air_c, body.rh_pct)
+    if body.bat_mv is not None and not _field(device, "battery_adc"):
+        con.execute("UPDATE devices SET battery_adc=1 WHERE id=?", (device["id"],))
+        device = {**dict(device), "battery_adc": 1}
+    values["ext_power"] = int(is_external(values, device))
+    values["low_battery"] = int(body.low_battery)
     con.execute(
-        "INSERT INTO telemetry(device_id,boot,received_at,seq,uptime_s,bat_mv,modem_mv,csq,surface_c,air_c,rh_pct,dew_point_c) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO telemetry(device_id,boot,received_at,seq,uptime_s,bat_mv,modem_mv,csq,surface_c,air_c,rh_pct,dew_point_c,ext_power,low_battery) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             device["id"],
             boot,
@@ -184,6 +227,8 @@ def ingest(body: Reading, request: Request, con=Depends(get_con, scope="function
                     "air_c",
                     "rh_pct",
                     "dew_point_c",
+                    "ext_power",
+                    "low_battery",
                 )
             ),
         ),
@@ -192,12 +237,27 @@ def ingest(body: Reading, request: Request, con=Depends(get_con, scope="function
         "UPDATE devices SET last_seen_at=?, last_seq=?, last_uptime_s=?, boot_count=?, last_boot_id=? WHERE id=?",
         (received, body.seq, body.uptime_s, boot, body.boot_id, device["id"]),
     )
+    actor = {
+        "name": f"device:{device['id']}",
+        "username": f"device:{device['id']}",
+        "key": "device",
+    }
+    if body.low_battery:
+        log(
+            con,
+            actor,
+            "device",
+            None,
+            "low_battery",
+            f"{device['id']} reported low battery and is shutting down",
+            {
+                "device": device["id"],
+                "boot": boot,
+                "seq": body.seq,
+                "bat_mv": body.bat_mv,
+            },
+        )
     if new_session:
-        actor = {
-            "name": f"device:{device['id']}",
-            "username": f"device:{device['id']}",
-            "key": "device",
-        }
         log(
             con,
             actor,
@@ -310,16 +370,78 @@ def retire_device(
 
 
 # ---------------------------------------------------------------- read models
+def battery_runs(device, readings):
+    """Split one session into stretches on battery, separated by external power."""
+    runs, current = [], []
+    for r in readings:
+        if reading_volts(r, device) is None:
+            if current:
+                runs.append(
+                    (current, "external_power" if is_external(r, device) else None)
+                )
+                current = []
+            continue
+        current.append(r)
+    if current:
+        runs.append((current, None))
+    result = []
+    for run, ended_by in runs:
+        first, last = run[0], run[-1]
+        if ended_by is None:
+            ended_by = "low_battery" if last.get("low_battery") else "open"
+        result.append(
+            {
+                "start_seq": first["seq"],
+                "end_seq": last["seq"],
+                "started_at": first["received_at"],
+                "ended_at": last["received_at"],
+                "hours": round(
+                    (
+                        parse_ts(last["received_at"]) - parse_ts(first["received_at"])
+                    ).total_seconds()
+                    / 3600,
+                    2,
+                ),
+                "readings": len(run),
+                "v_start": reading_volts(first, device),
+                "v_end": reading_volts(last, device),
+                "ended_by": ended_by,
+            }
+        )
+    return result
+
+
+def drain_estimate(device, run, curve):
+    """Average drain over a battery run; ends use medians to absorb radio dips."""
+    charge = [
+        (parse_ts(r["received_at"]), battery_pct(reading_volts(r, device), curve))
+        for r in run
+    ]
+    if len(charge) < 2:
+        return None, None
+    span_h = (charge[-1][0] - charge[0][0]).total_seconds() / 3600
+    k = min(5, len(charge) // 2)
+    start = statistics.median(p for _, p in charge[:k])
+    end = statistics.median(p for _, p in charge[-k:])
+    if span_h < 1 or start - end <= 0:
+        return None, None
+    rate = (start - end) / span_h
+    return round(rate, 2), round(end / rate, 1)
+
+
 def session_summary(device, readings, now=None):
-    """Battery-test view of one reporting session (oldest → newest readings)."""
+    """Battery view of one reporting session (oldest → newest readings)."""
     now = now or datetime.now(timezone.utc)
     interval = device["report_interval_s"]
+    curve = device_curve(device)
     summary = {
         "boot": readings[-1]["boot"] if readings else None,
         "readings": len(readings),
         "started_at": readings[0]["received_at"] if readings else None,
         "last_at": readings[-1]["received_at"] if readings else None,
         "duration_h": None,
+        "power": None,
+        "on_battery_h": None,
         "volts": None,
         "battery_pct": None,
         "drain_pct_per_h": None,
@@ -327,6 +449,8 @@ def session_summary(device, readings, now=None):
         "csq": None,
         "missed_reports": 0,
         "minutes_since_last": None,
+        "low_battery": False,
+        "calibrated": bool(curve),
         "status": "retired"
         if device["status"] == "retired"
         else "never"
@@ -338,58 +462,73 @@ def session_summary(device, readings, now=None):
     times = [parse_ts(r["received_at"]) for r in readings]
     last = readings[-1]
     summary["duration_h"] = round((times[-1] - times[0]).total_seconds() / 3600, 2)
-    summary["volts"] = reading_volts(last)
-    summary["battery_pct"] = battery_pct(summary["volts"])
     summary["csq"] = last["csq"]
+    summary["low_battery"] = bool(last.get("low_battery"))
     since = (now - times[-1]).total_seconds()
     summary["minutes_since_last"] = round(since / 60, 1)
-    summary["status"] = (
-        "retired"
-        if device["status"] == "retired"
-        else "online"
-        if since <= 2.4 * interval
-        else "stale"
-    )
+    if device["status"] == "retired":
+        summary["status"] = "retired"
+    elif since <= 2.4 * interval:
+        summary["status"] = "online"
+    else:
+        summary["status"] = "shutdown" if summary["low_battery"] else "stale"
     summary["missed_reports"] = sum(
         max(0, round((b - a).total_seconds() / interval) - 1)
         for a, b in zip(times, times[1:])
         if (b - a).total_seconds() > 2 * interval
     )
-    # Drain rate over the whole session. A LiPo spends most of its charge on a flat
-    # voltage plateau, so a short recent window understates the drain and inflates the
-    # remaining time. Each end uses the median of up to five readings to absorb the
-    # few-millivolt dips caused by radio transmissions.
-    charge = [
-        (t, battery_pct(reading_volts(r)))
-        for t, r in zip(times, readings)
-        if reading_volts(r) is not None
-    ]
-    if len(charge) >= 2:
-        span_h = (charge[-1][0] - charge[0][0]).total_seconds() / 3600
-        k = min(5, len(charge) // 2)
-        start = statistics.median(p for _, p in charge[:k])
-        end = statistics.median(p for _, p in charge[-k:])
-        if span_h >= 1 and start - end > 0:
-            rate = (start - end) / span_h
-            summary["drain_pct_per_h"] = round(rate, 2)
-            summary["remaining_h"] = round(end / rate, 1)
+    if is_external(last, device):
+        summary["power"] = "external"
+        return summary
+    summary["volts"] = reading_volts(last, device)
+    if summary["volts"] is None:
+        return summary
+    summary["power"] = "battery"
+    summary["battery_pct"] = battery_pct(summary["volts"], curve)
+    # Only the current stretch on battery: charging periods would distort the rate.
+    run = []
+    for r in reversed(readings):
+        if reading_volts(r, device) is None:
+            break
+        run.append(r)
+    run.reverse()
+    summary["on_battery_h"] = round(
+        (
+            parse_ts(run[-1]["received_at"]) - parse_ts(run[0]["received_at"])
+        ).total_seconds()
+        / 3600,
+        2,
+    )
+    summary["drain_pct_per_h"], summary["remaining_h"] = drain_estimate(
+        device, run, curve
+    )
     return summary
+
+
+def session_rows(con, did, boot):
+    return rows(
+        con.execute(
+            "SELECT * FROM telemetry WHERE device_id=? AND boot=? ORDER BY seq",
+            (did, boot),
+        )
+    )
 
 
 def latest_session(con, device):
     if not device["boot_count"]:
         return []
-    return rows(
-        con.execute(
-            "SELECT * FROM telemetry WHERE device_id=? AND boot=? ORDER BY seq",
-            (device["id"], device["boot_count"]),
-        )
-    )
+    return session_rows(con, device["id"], device["boot_count"])
 
 
 def device_view(con, device):
     result = dict(device)
     result.pop("token_sha256")
+    result["battery_curve"] = device_curve(device)
+    result["battery_curve_source"] = (
+        json.loads(device["battery_curve_source"])
+        if device["battery_curve_source"]
+        else None
+    )
     element = (
         con.execute(
             "SELECT code,name FROM elements WHERE id=?", (device["element_id"],)
@@ -415,6 +554,47 @@ def device(did: str, con=Depends(get_con, scope="function")):
     return device_view(con, device_or_404(con, did))
 
 
+@router.get("/devices/{did}/sessions")
+def sessions(
+    did: str,
+    limit: int = Query(20, ge=1, le=100),
+    con=Depends(get_con, scope="function"),
+):
+    """Most recent reporting sessions with their stretches on battery."""
+    device = device_or_404(con, did)
+    boots = [
+        r[0]
+        for r in con.execute(
+            "SELECT DISTINCT boot FROM telemetry WHERE device_id=? ORDER BY boot DESC LIMIT ?",
+            (did, limit),
+        )
+    ]
+    result = []
+    for boot in boots:
+        readings = session_rows(con, did, boot)
+        runs = battery_runs(device, readings)
+        if boot != device["boot_count"] and runs and runs[-1]["ended_by"] == "open":
+            runs[-1]["ended_by"] = "session_end"
+        result.append(
+            {
+                "boot": boot,
+                "readings": len(readings),
+                "started_at": readings[0]["received_at"],
+                "last_at": readings[-1]["received_at"],
+                "duration_h": round(
+                    (
+                        parse_ts(readings[-1]["received_at"])
+                        - parse_ts(readings[0]["received_at"])
+                    ).total_seconds()
+                    / 3600,
+                    2,
+                ),
+                "battery_runs": runs,
+            }
+        )
+    return result
+
+
 @router.get("/devices/{did}/telemetry")
 def telemetry(
     did: str,
@@ -425,6 +605,7 @@ def telemetry(
     con=Depends(get_con, scope="function"),
 ):
     device = device_or_404(con, did)
+    curve = device_curve(device)
     boot = boot if boot is not None else device["boot_count"]
     result = rows(
         con.execute(
@@ -436,6 +617,141 @@ def telemetry(
         response.headers["X-Next-Offset"] = str(offset + limit)
         result = result[:limit]
     for r in result:
-        r["volts"] = reading_volts(r)
-        r["battery_pct"] = battery_pct(r["volts"])
+        r["ext_power"] = is_external(r, device)
+        r["low_battery"] = bool(r.get("low_battery"))
+        r["volts"] = reading_volts(r, device)
+        r["battery_pct"] = battery_pct(r["volts"], curve)
     return result
+
+
+# ---------------------------------------------------------------- calibration
+CURVE_STEPS = list(range(100, -1, -5))
+
+
+class Calibration(StrictModel):
+    boot: int = Field(ge=1)
+    start_seq: int | None = Field(default=None, ge=1)
+    end_seq: int | None = Field(default=None, ge=1)
+
+
+def curve_from_run(device, run):
+    """Device curve from a full discharge at roughly constant load.
+
+    Charge remaining is taken as the fraction of the run's time still to go, which
+    holds for an always-on device with a steady report interval. Voltage is smoothed
+    with a seven-reading median so radio-transmission dips do not shape the curve.
+    """
+    times = [parse_ts(r["received_at"]) for r in run]
+    volts = [reading_volts(r, device) for r in run]
+    smooth = [
+        statistics.median(volts[max(0, i - 3) : i + 4]) for i in range(len(volts))
+    ]
+    total = (times[-1] - times[0]).total_seconds()
+    curve, floor = [], None
+    for pct in CURVE_STEPS:
+        target = (1 - pct / 100) * total
+        index = min(
+            range(len(times)),
+            key=lambda i: abs((times[i] - times[0]).total_seconds() - target),
+        )
+        value = round(smooth[index], 3)
+        floor = value if floor is None else min(floor, value)
+        curve.append((floor, pct))
+    return curve
+
+
+@router.post("/devices/{did}/calibration")
+def calibrate(
+    did: str,
+    body: Calibration,
+    con=Depends(get_con, scope="function"),
+    user=Depends(get_user),
+):
+    require_role(user, "quality", "engineer")
+    device = device_or_404(con, did)
+    readings = session_rows(con, did, body.boot)
+    if not readings:
+        raise HTTPException(404, "Session not found for this device")
+    runs = battery_runs(device, readings)
+    if body.boot != device["boot_count"] and runs and runs[-1]["ended_by"] == "open":
+        runs[-1]["ended_by"] = "session_end"
+    if body.start_seq is not None or body.end_seq is not None:
+        lo, hi = body.start_seq or 1, body.end_seq or 10**9
+        chosen = [r for r in runs if r["start_seq"] <= hi and r["end_seq"] >= lo]
+        if len(chosen) != 1:
+            raise HTTPException(
+                409, "The range must fall inside one stretch on battery"
+            )
+        chosen = chosen[0]
+        lo, hi = max(lo, chosen["start_seq"]), min(hi, chosen["end_seq"])
+    else:
+        if not runs:
+            raise HTTPException(409, "This session has no readings on battery")
+        chosen = max(runs, key=lambda r: r["hours"])
+        lo, hi = chosen["start_seq"], chosen["end_seq"]
+    if chosen["ended_by"] not in {"session_end", "low_battery"}:
+        raise HTTPException(
+            409,
+            "Calibrate only with a discharge that ran until the device stopped "
+            "(it ended on: " + chosen["ended_by"].replace("_", " ") + ")",
+        )
+    run = [r for r in readings if lo <= r["seq"] <= hi and reading_volts(r, device)]
+    hours = (
+        parse_ts(run[-1]["received_at"]) - parse_ts(run[0]["received_at"])
+    ).total_seconds() / 3600
+    drop = reading_volts(run[0], device) - reading_volts(run[-1], device)
+    if len(run) < 30 or hours < 6 or drop < 0.3:
+        raise HTTPException(
+            409,
+            "A calibration needs at least 30 readings, 6 hours and a 0.3 V drop",
+        )
+    curve = curve_from_run(device, run)
+    source = {
+        "boot": body.boot,
+        "start_seq": lo,
+        "end_seq": hi,
+        "hours": round(hours, 2),
+        "readings": len(run),
+        "v_start": reading_volts(run[0], device),
+        "v_end": reading_volts(run[-1], device),
+        "calibrated_by": user.get("username", user["key"]),
+        "calibrated_at": now_iso(),
+    }
+    con.execute(
+        "UPDATE devices SET battery_curve=?, battery_curve_source=? WHERE id=?",
+        (json.dumps(curve), json.dumps(source), did),
+    )
+    log(
+        con,
+        user,
+        "device",
+        None,
+        "battery_calibrated",
+        f"Device {did} battery curve calibrated from session {body.boot} ({source['hours']} h)",
+        {"device": did, **source, "curve": curve},
+    )
+    return {"id": did, "battery_curve": curve, "battery_curve_source": source}
+
+
+@router.delete("/devices/{did}/calibration")
+def reset_calibration(
+    did: str, con=Depends(get_con, scope="function"), user=Depends(get_user)
+):
+    require_role(user, "quality", "engineer")
+    device = device_or_404(con, did)
+    if not device["battery_curve"]:
+        raise HTTPException(409, "Device uses the generic curve already")
+    con.execute(
+        "UPDATE devices SET battery_curve=NULL, battery_curve_source=NULL WHERE id=?",
+        (did,),
+    )
+    log(
+        con,
+        user,
+        "device",
+        None,
+        "battery_calibration_reset",
+        f"Device {did} battery curve reset to the generic LiPo curve",
+        {"device": did},
+    )
+    return {"id": did, "battery_curve": None}

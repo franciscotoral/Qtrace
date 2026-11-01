@@ -309,7 +309,7 @@ def test_migration_from_v4_adds_monitoring_without_touching_records():
     }
     migrate(con)
     migrate(con)
-    assert con.execute("PRAGMA user_version").fetchone()[0] == VERSION == 5
+    assert con.execute("PRAGMA user_version").fetchone()[0] == VERSION == 6
     for table, count in before.items():
         assert con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == count
     assert con.execute("SELECT COUNT(*) FROM devices").fetchone()[0] == 0
@@ -345,3 +345,196 @@ def test_remaining_time_uses_whole_session_not_the_flat_plateau():
     assert 25 < summary["remaining_h"] < 60
     short = telemetry.session_summary(device, readings[:10], start + timedelta(hours=1))
     assert short["remaining_h"] is None  # under one hour of data
+
+
+class Clock:
+    """Deterministic receive times for ingest: advance five minutes per reading."""
+
+    def __init__(
+        self, monkeypatch, start=datetime(2026, 10, 26, 21, 45, tzinfo=timezone.utc)
+    ):
+        self.now = start
+        monkeypatch.setattr(telemetry, "now_iso", lambda: self.now.isoformat())
+
+    def tick(self, minutes=5):
+        self.now += timedelta(minutes=minutes)
+
+
+def discharge(
+    client, token, clock, boot_id, hours, v_start=4.10, v_end=3.20, seq0=1, **extra
+):
+    steps = int(hours * 12)
+    for i in range(steps):
+        volts = v_start - (v_start - v_end) * (i / (steps - 1)) ** 1.6
+        if i % 23 == 7:
+            volts -= 0.03  # transmission dip
+        response = send(
+            client,
+            token,
+            seq0 + i,
+            uptime=25 + 300 * (seq0 + i - 1),
+            boot_id=boot_id,
+            bat_mv=round(volts * 1000),
+            modem_mv=4190,
+            ext_power=False,
+            **extra,
+        )
+        assert response.status_code == 200, response.text
+        clock.tick()
+    return seq0 + steps
+
+
+def test_external_power_is_reported_inferred_and_excluded_from_estimates(
+    client, monkeypatch
+):
+    clock = Clock(monkeypatch)
+    token = register(client)
+    # Old firmware on USB before the device ever reported a battery ADC value.
+    for seq in range(1, 4):
+        send(client, token, seq, uptime=seq * 300, boot_id="aa11", modem_mv=3820)
+        clock.tick()
+    device = client.get("/api/devices/site-node-01").json()
+    assert device["session"]["power"] == "battery"  # no ADC known yet: modem voltage
+    # Unplugged: battery readings arrive, then USB again with old firmware (bat_mv 0).
+    next_seq = discharge(client, token, clock, "aa11", 2, v_end=3.95, seq0=4)
+    send(
+        client,
+        token,
+        next_seq,
+        uptime=next_seq * 300,
+        boot_id="aa11",
+        bat_mv=0,
+        modem_mv=3820,
+    )
+    clock.tick()
+    device = client.get("/api/devices/site-node-01").json()
+    session = device["session"]
+    assert device["battery_adc"] == 1
+    assert session["power"] == "external" and session["volts"] is None
+    assert session["battery_pct"] is None and session["remaining_h"] is None
+    readings = client.get("/api/devices/site-node-01/telemetry").json()
+    assert readings[-1]["ext_power"] is True and readings[-1]["volts"] is None
+    # Explicit flag from new firmware, then back on battery: only that stretch counts.
+    send(
+        client,
+        token,
+        next_seq + 1,
+        uptime=(next_seq + 1) * 300,
+        boot_id="aa11",
+        ext_power=True,
+        modem_mv=3820,
+    )
+    clock.tick()
+    discharge(
+        client, token, clock, "aa11", 1.5, v_start=4.10, v_end=4.00, seq0=next_seq + 2
+    )
+    session = client.get("/api/devices/site-node-01").json()["session"]
+    assert session["power"] == "battery"
+    assert 1.3 <= session["on_battery_h"] <= 1.5
+    assert session["duration_h"] > 3.5
+    assert session["drain_pct_per_h"] and session["remaining_h"]
+
+
+def test_low_battery_shutdown_is_audited_and_shown(client, monkeypatch):
+    clock = Clock(monkeypatch)
+    token = register(client)
+    discharge(client, token, clock, "bb22", 1, v_start=3.45, v_end=3.30)
+    send(
+        client,
+        token,
+        13,
+        uptime=13 * 300,
+        boot_id="bb22",
+        bat_mv=3280,
+        low_battery=True,
+    )
+    clock.tick(60)
+    session = client.get("/api/devices/site-node-01").json()["session"]
+    assert session["low_battery"] is True and session["status"] == "shutdown"
+    events = client.get("/api/events?limit=50").json()
+    assert any(e["action"] == "low_battery" for e in events)
+
+
+def test_sessions_list_battery_runs_and_how_they_ended(client, monkeypatch):
+    clock = Clock(monkeypatch)
+    token = register(client)
+    discharge(client, token, clock, "cc33", 8)  # runs until the device stops
+    send(client, token, 1, uptime=20, boot_id="dd44", ext_power=True, modem_mv=3820)
+    clock.tick()
+    discharge(client, token, clock, "dd44", 1, seq0=2)
+    sessions = client.get("/api/devices/site-node-01/sessions").json()
+    assert [s["boot"] for s in sessions] == [2, 1]
+    assert sessions[1]["battery_runs"][0]["ended_by"] == "session_end"
+    assert 7.8 <= sessions[1]["battery_runs"][0]["hours"] <= 8
+    assert sessions[0]["battery_runs"][-1]["ended_by"] == "open"
+    assert client.get("/api/devices/nobody/sessions").status_code == 404
+
+
+def test_calibration_from_a_full_discharge(client, monkeypatch):
+    clock = Clock(monkeypatch)
+    token = register(client)
+    discharge(client, token, clock, "ee55", 12, v_start=4.10, v_end=3.00)
+    send(client, token, 1, uptime=20, boot_id="ff66", bat_mv=4100, ext_power=False)
+    clock.tick()
+    assert (
+        client.post(
+            "/api/devices/site-node-01/calibration",
+            headers=as_("inspector"),
+            json={"boot": 1},
+        ).status_code
+        == 403
+    )
+    result = client.post(
+        "/api/devices/site-node-01/calibration", json={"boot": 1}
+    ).json()
+    curve = result["battery_curve"]
+    assert curve[0][1] == 100 and curve[-1][1] == 0 and len(curve) == 21
+    assert all(a[0] >= b[0] for a, b in zip(curve, curve[1:]))
+    assert 4.0 <= curve[0][0] <= 4.11 and curve[-1][0] <= 3.1
+    assert result["battery_curve_source"]["boot"] == 1
+    device = client.get("/api/devices/site-node-01").json()
+    assert device["session"]["calibrated"] is True and device["battery_curve"]
+    # Mid-run voltage now maps by the device's own discharge, not the generic curve.
+    mid = curve[10][0]
+    assert telemetry.battery_pct(mid, [tuple(p) for p in curve]) == pytest.approx(
+        50, abs=1
+    )
+    readings = client.get("/api/devices/site-node-01/telemetry?boot=1").json()
+    assert readings[0]["battery_pct"] >= 95
+    events = [e["action"] for e in client.get("/api/events?limit=50").json()]
+    assert "battery_calibrated" in events
+    assert client.delete("/api/devices/site-node-01/calibration").status_code == 200
+    assert client.delete("/api/devices/site-node-01/calibration").status_code == 409
+    assert client.get("/api/devices/site-node-01").json()["battery_curve"] is None
+
+
+def test_calibration_rejects_incomplete_or_short_discharges(client, monkeypatch):
+    clock = Clock(monkeypatch)
+    token = register(client)
+    discharge(client, token, clock, "gg77", 3)
+    url = "/api/devices/site-node-01/calibration"
+    # Still running: not a complete discharge.
+    assert (
+        "until the device stopped"
+        in client.post(url, json={"boot": 1}).json()["detail"]
+    )
+    send(
+        client,
+        token,
+        37,
+        uptime=37 * 300,
+        boot_id="gg77",
+        ext_power=True,
+        modem_mv=3820,
+    )
+    clock.tick()
+    # Ended because it was plugged in.
+    assert client.post(url, json={"boot": 1}).status_code == 409
+    send(client, token, 1, uptime=20, boot_id="hh88", bat_mv=4100, ext_power=False)
+    clock.tick()
+    assert client.post(url, json={"boot": 9}).status_code == 404
+    assert (
+        client.post(url, json={"boot": 1, "start_seq": 1, "end_seq": 5}).status_code
+        == 409
+    )
+    assert client.post(url, json={"boot": 2}).status_code == 409  # too short

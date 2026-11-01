@@ -93,6 +93,7 @@ const routes = [
   [/^#\/rig$/, rig, "rig"],
   [/^#\/monitoring$/, monitoring, "monitoring"],
   [/^#\/device\/([a-z0-9._-]+)$/, deviceDetail, "monitoring"],
+  [/^#\/device\/([a-z0-9._-]+)\/session\/(\d+)$/, deviceDetail, "monitoring"],
   [/^#\/log$/, logView, "log"],
 ];
 async function route() {

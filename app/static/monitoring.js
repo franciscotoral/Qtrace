@@ -1,7 +1,9 @@
 /* QTrace – field devices and battery-test telemetry (phase 1). Loaded before app.js. */
 "use strict";
 
-const DEVICE_STATUS = { online: ["Reporting", "c-closed"], stale: ["No recent data", "c-open"], never: ["Waiting for first reading", "c-contained"], retired: ["Retired", "c-dispositioned"] };
+const DEVICE_STATUS = { online: ["Reporting", "c-closed"], stale: ["No recent data", "c-open"], never: ["Waiting for first reading", "c-contained"], retired: ["Retired", "c-dispositioned"], shutdown: ["Low-battery shutdown", "c-open"] };
+const RUN_END = { external_power: "Plugged in", session_end: "Device stopped", low_battery: "Low-battery cut-off", open: "Still on battery" };
+const powerChip = (s) => (s.power === "external" ? '<span class="chip c-contained">External power</span>' : s.power === "battery" ? '<span class="chip c-dispositioned">On battery</span>' : "");
 const canManageDevices = () => ["quality", "engineer"].includes(USER);
 const fmtNum = (v, digits = 1, unit = "") => (v === null || v === undefined ? "—" : `${Number(v).toFixed(digits)}${unit}`);
 const fmtHours = (h) => {
@@ -33,7 +35,7 @@ async function monitoring() {
     ${devices.length ? `<div class="tbl"><table><thead><tr><th>Device</th><th>Status</th><th>Element</th><th>Battery</th><th>Session</th><th>Signal</th><th>Last reading</th></tr></thead><tbody>
     ${devices.map((d) => `<tr><td><a href="#/device/${encodeURIComponent(d.id)}"><b class="mono">${esc(d.id)}</b></a><br><span class="small muted">${esc(d.name)}</span></td>
       <td>${deviceChip(d.session.status)}</td><td>${d.element ? esc(d.element.code) : '<span class="muted">—</span>'}</td>
-      <td class="num">${fmtNum(d.session.volts, 3, " V")}<br><span class="small muted">${fmtNum(d.session.battery_pct, 0, " %")}</span></td>
+      <td class="num">${d.session.power === "external" ? '<span class="small">External power</span>' : `${fmtNum(d.session.volts, 3, " V")}<br><span class="small muted">${fmtNum(d.session.battery_pct, 0, " %")}</span>`}</td>
       <td class="num small">${fmtHours(d.session.duration_h)}<br><span class="muted">${d.session.readings} readings</span></td>
       <td class="num">${d.session.csq ?? "—"}</td><td class="small">${fmtAgo(d.session.minutes_since_last)}</td></tr>`).join("")}
     </tbody></table></div>` : '<p class="muted">No devices registered yet.</p>'}
@@ -86,42 +88,66 @@ function batteryChart(points) {
     }
     return d;
   };
+  // Periods on external power: the battery cannot be measured, so they are shaded.
+  let band = null;
+  const bands = [];
+  for (const q of points) {
+    if (q.ext && band === null) band = q.x;
+    if (!q.ext && band !== null) { bands.push([band, q.x]); band = null; }
+  }
+  if (band !== null) bands.push([band, points[points.length - 1].x]);
+  s = bands.map(([a, b]) => `<rect x="${x(a).toFixed(1)}" y="${pt}" width="${Math.max(2, x(b) - x(a)).toFixed(1)}" height="${H - pt - pb}" fill="var(--info-soft)"/>`).join("") + s;
   s += `<path d="${path("pct", yp)}" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 4"/>`;
   s += `<path d="${path("v", yv)}" fill="none" stroke="var(--spruce)" stroke-width="2.2" stroke-linejoin="round"/>`;
   const label = `Battery voltage over ${fmtHours(maxX)}: from ${points[0].v?.toFixed(2) ?? "—"} V to ${points[points.length - 1].v?.toFixed(2) ?? "—"} V`;
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${s}</svg>`;
 }
 
-async function deviceDetail(rawId) {
+async function deviceDetail(rawId, bootParam) {
   const id = decodeURIComponent(rawId);
-  const d = await api(`/api/devices/${encodeURIComponent(id)}`);
-  const readings = d.boot_count ? await api(`/api/devices/${encodeURIComponent(id)}/telemetry`) : [];
+  const base = `/api/devices/${encodeURIComponent(id)}`;
+  const d = await api(base);
+  const boot = bootParam ? +bootParam : d.boot_count;
+  const [readings, sessions] = d.boot_count ? await Promise.all([api(`${base}/telemetry?boot=${boot}`), api(`${base}/sessions`)]) : [[], []];
   const s = d.session;
+  const current = boot === d.boot_count;
   const t0 = readings.length ? Date.parse(readings[0].received_at) : 0;
   const gapLimit = (2 * d.report_interval_s) / 3600;
-  const points = readings.map((r) => ({ x: (Date.parse(r.received_at) - t0) / 3.6e6, v: r.volts, pct: r.battery_pct, gapLimit }));
+  const points = readings.map((r) => ({ x: (Date.parse(r.received_at) - t0) / 3.6e6, v: r.volts, pct: r.battery_pct, ext: r.ext_power, gapLimit }));
   const manage = canManageDevices() && d.status === "active";
+  const src = d.battery_curve_source;
+  const canCalibrate = (run) => ["session_end", "low_battery"].includes(run.ended_by) && run.hours >= 6;
   view.innerHTML = `
   <div class="head"><div><a href="#/monitoring" class="small">← Field monitoring</a><span class="eyebrow">${esc(d.hardware || "Field device")}</span>
     <h1>${esc(d.name)}</h1><span class="small muted"><span class="mono">${esc(d.id)}</span> · ${d.element ? `Element ${esc(d.element.code)}` : "Not linked to an element"} · every ${Math.round(d.report_interval_s / 60)} min · registered by ${esc(d.created_by)}</span></div>
-    <div class="row">${deviceChip(s.status)}</div></div>
-  ${s.status === "stale" && d.status === "active" ? `<div class="callout sig"><b>No reading for ${fmtAgo(s.minutes_since_last).replace(" ago", "")}.</b><span>If this was a battery endurance test, the last reading marks the end of the run: ${fmtHours(s.duration_h)} of reporting.</span></div>` : ""}
+    <div class="row">${powerChip(s)}${deviceChip(s.status)}</div></div>
+  ${s.status === "stale" && d.status === "active" ? `<div class="callout sig"><b>No reading for ${fmtAgo(s.minutes_since_last).replace(" ago", "")}.</b><span>If this was a battery endurance test, the last reading marks the end of the run: ${fmtHours(s.on_battery_h ?? s.duration_h)} on battery.</span></div>` : ""}
+  ${s.status === "shutdown" ? `<div class="callout bad"><b>The device switched itself off with a low battery.</b><span>It checks the battery every 30 minutes and resumes when USB is connected or the cell recovers. Charge it to bring it back.</span></div>` : ""}
+  ${s.power === "external" ? `<div class="callout info"><b>On external power.</b><span>With USB connected the board cannot measure its battery, so voltage, charge and remaining time are not estimated until it runs on battery again.</span></div>` : ""}
   <section class="kpis" aria-label="Current session">
     <div class="kpi"><span class="v">${fmtNum(s.volts, 3)}</span><span class="l">Battery voltage, V</span></div>
-    <div class="kpi"><span class="v">${fmtNum(s.battery_pct, 0)}</span><span class="l">Estimated charge, %</span></div>
-    <div class="kpi"><span class="v">${fmtNum(s.duration_h, 1)}</span><span class="l">Session duration, h</span></div>
+    <div class="kpi"><span class="v">${fmtNum(s.battery_pct, 0)}</span><span class="l">Estimated charge, %${s.calibrated ? " · calibrated" : ""}</span></div>
+    <div class="kpi"><span class="v">${fmtNum(s.on_battery_h, 1)}</span><span class="l">On battery, h · session ${fmtNum(s.duration_h, 1)} h</span></div>
     <div class="kpi"><span class="v">${s.status === "online" ? fmtNum(s.remaining_h, 1) : "—"}</span><span class="l">Estimated remaining, h${s.drain_pct_per_h ? ` · ${fmtNum(s.drain_pct_per_h, 1)} %/h` : ""}</span></div>
     <div class="kpi"><span class="v">${s.csq ?? "—"}</span><span class="l">Signal, CSQ (0–31)</span></div>
     <div class="kpi ${s.missed_reports ? "warn" : ""}"><span class="v">${s.missed_reports}</span><span class="l">Missed reports</span></div>
   </section>
-  <section class="panel"><div class="panel-h"><h2>Battery over the current session</h2><span class="small muted">Session ${s.boot ?? "—"} · ${s.readings} readings · last ${fmtAgo(s.minutes_since_last)}</span></div>
+  <section class="panel"><div class="panel-h"><h2>Battery over ${current ? "the current session" : `session ${boot}`}</h2><span class="small muted">${current ? `Session ${s.boot ?? "—"} · ${s.readings} readings · last ${fmtAgo(s.minutes_since_last)}` : `${readings.length} readings · <a href="#/device/${encodeURIComponent(d.id)}">back to the current session</a>`}</span></div>
     <div class="chart">${batteryChart(points)}</div>
-    <div class="legend"><span><i style="background:var(--spruce)"></i>Voltage (left axis)</span><span><i style="background:var(--muted)"></i>Estimated charge (right axis)</span></div>
-    <p class="small muted">Charge is interpolated from a generic LiPo voltage curve, not measured by a fuel gauge. Gaps longer than two intervals are drawn as breaks.</p>
+    <div class="legend"><span><i style="background:var(--spruce)"></i>Voltage (left axis)</span><span><i style="background:var(--muted)"></i>Estimated charge (right axis)</span><span><i style="background:var(--info-soft);border:1px solid var(--info)"></i>External power</span></div>
+    <p class="small muted">${src ? `Charge uses this device's own curve, calibrated from session ${src.boot} (${fmtNum(src.hours, 1)} h on battery, ${fmtNum(src.v_start, 2)} → ${fmtNum(src.v_end, 2)} V).` : "Charge is interpolated from a generic LiPo voltage curve until this device is calibrated."} It is an estimate, not a fuel-gauge measurement. Gaps longer than two intervals are drawn as breaks.</p>
+  </section>
+  <section class="panel"><div class="panel-h"><h2>Sessions and discharges</h2><span class="small muted">A session starts at every restart; stretches on battery end when it is plugged in or stops</span></div>
+    ${sessions.length ? `<div class="tbl"><table><thead><tr><th>Session</th><th>Started (UTC)</th><th>Duration</th><th>On battery</th></tr></thead><tbody>
+    ${sessions.map((x) => `<tr><td><a href="#/device/${encodeURIComponent(d.id)}/session/${x.boot}" class="mono">${x.boot}</a>${x.boot === d.boot_count ? ' <span class="small muted">current</span>' : ""}</td><td class="small mono">${esc(fmtDT(x.started_at))}</td><td class="num small">${fmtNum(x.duration_h, 1)} h · ${x.readings}</td>
+      <td class="small">${x.battery_runs.length ? x.battery_runs.map((r) => `<div>${fmtNum(r.hours, 1)} h · ${fmtNum(r.v_start, 2)} → ${fmtNum(r.v_end, 2)} V · ${esc(RUN_END[r.ended_by] || r.ended_by)}${manage && canCalibrate(r) ? ` <button class="btn sm" data-calibrate="${x.boot}" data-from="${r.start_seq}" data-to="${r.end_seq}">Calibrate from this discharge</button>` : ""}</div>`).join("") : '<span class="muted">External power only</span>'}</td></tr>`).join("")}
+    </tbody></table></div>` : '<p class="muted">No sessions yet.</p>'}
+    <p class="small muted">Calibrate from a discharge that started fully charged and ran until the device stopped. Charge is then read from this device's own discharge, assuming its load stays as during that run.</p>
+    ${manage && src ? `<div class="row"><span class="small">Calibrated by ${esc(src.calibrated_by)} · ${esc(fmtDT(src.calibrated_at))}</span><button class="btn sm" id="reset-calibration">Use the generic curve again</button></div>` : ""}
   </section>
   <div class="grid g2">
-    <section class="panel"><h2>Recent readings</h2>${readings.length ? `<div class="tbl" style="max-height:360px;overflow:auto"><table><thead><tr><th>#</th><th>Received (UTC)</th><th>Battery</th><th>Modem</th><th>CSQ</th><th>Uptime</th></tr></thead><tbody>
-      ${readings.slice(-100).reverse().map((r) => `<tr><td class="num">${r.seq}</td><td class="small mono">${esc(fmtDT(r.received_at))}</td><td class="num">${r.bat_mv ?? "—"}</td><td class="num">${r.modem_mv ?? "—"}</td><td class="num">${r.csq ?? "—"}</td><td class="num small">${fmtHours(r.uptime_s / 3600)}</td></tr>`).join("")}
+    <section class="panel"><h2>Recent readings</h2>${readings.length ? `<div class="tbl" style="max-height:360px;overflow:auto"><table><thead><tr><th>#</th><th>Received (UTC)</th><th>Power</th><th>Battery</th><th>Modem</th><th>CSQ</th><th>Uptime</th></tr></thead><tbody>
+      ${readings.slice(-100).reverse().map((r) => `<tr><td class="num">${r.seq}</td><td class="small mono">${esc(fmtDT(r.received_at))}</td><td class="small">${r.low_battery ? "Low · cut-off" : r.ext_power ? "USB" : "Battery"}</td><td class="num">${r.bat_mv ?? "—"}</td><td class="num">${r.modem_mv ?? "—"}</td><td class="num">${r.csq ?? "—"}</td><td class="num small">${fmtHours(r.uptime_s / 3600)}</td></tr>`).join("")}
       </tbody></table></div>` : '<p class="muted">No readings received yet.</p>'}</section>
     <section class="panel"><h2>Firmware settings</h2>
       <p class="small muted">Send JSON readings with the device token in an <span class="mono">Authorization: Bearer</span> header.</p>
@@ -129,6 +155,20 @@ async function deviceDetail(rawId) {
       ${manage ? `<div class="row"><button class="btn" id="rotate-token">Issue new token</button><button class="btn bad" id="retire-device">Retire device</button></div><div id="device-token"></div>` : d.status === "retired" ? `<p class="small">Retired ${esc(fmtDT(d.retired_at))}. Its token is no longer accepted.</p>` : ""}
     </section>
   </div>`;
+  view.querySelectorAll("[data-calibrate]").forEach((button) => button.addEventListener("click", async () => {
+    if (button.dataset.armed !== "1") { button.dataset.armed = "1"; button.textContent = "Click again to replace the charge curve"; return; }
+    button.disabled = true;
+    try {
+      const r = await api(`${base}/calibration`, { body: { boot: +button.dataset.calibrate, start_seq: +button.dataset.from, end_seq: +button.dataset.to } });
+      toast(`Battery curve calibrated from session ${r.battery_curve_source.boot}`);
+      route();
+    } catch (error) { toast(error.message, true); button.disabled = false; }
+  }));
+  $("#reset-calibration")?.addEventListener("click", async (event) => {
+    if (event.target.dataset.armed !== "1") { event.target.dataset.armed = "1"; event.target.textContent = "Click again to discard the calibration"; return; }
+    try { await api(`${base}/calibration`, { method: "DELETE" }); toast("Generic battery curve restored"); route(); }
+    catch (error) { toast(error.message, true); }
+  });
   $("#rotate-token")?.addEventListener("click", async (event) => {
     if (event.target.dataset.armed !== "1") { event.target.dataset.armed = "1"; event.target.textContent = "Click again: the current token stops working"; return; }
     try { const r = await api(`/api/devices/${encodeURIComponent(id)}/rotate-token`, { method: "POST" }); $("#device-token").innerHTML = tokenCallout(r.id, r.token); event.target.dataset.armed = ""; event.target.textContent = "Issue new token"; toast("New device token issued"); }
