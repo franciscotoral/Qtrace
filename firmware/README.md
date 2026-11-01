@@ -38,6 +38,21 @@ Charge fully over USB, connect the cell to the JST connector, **unplug USB** (it
 otherwise charge the cell) and press RST. When the device page in QTrace changes to
 *No recent data*, the session duration is the endurance result.
 
+## Power handling
+
+- **USB detection.** With USB connected the board disconnects the battery divider, so
+  GPIO4 reads about 0 V. The firmware then sends `"ext_power": true` and `bat_mv: 0`,
+  and QTrace shows *External power* and excludes those readings from the battery
+  estimate.
+- **Low-battery cut-off.** Two readings below `LOW_BATTERY_MV` (3.3 V) send a final
+  reading with `"low_battery": true`, switch the modem off (`AT+CPOF`) and put the
+  ESP32 into deep sleep. Every `LOW_SLEEP_MIN` (30 min) it wakes for a moment to read
+  the battery and only resumes when USB is connected or the cell is above
+  `RESUME_MV` (3.7 V). A restart below 3.3 V (for example after a brown-out) goes
+  straight back to sleep instead of starting the LTE radio again.
+- QTrace shows *Low-battery shutdown* once the last reading carried the flag and no
+  newer reading has arrived.
+
 ## Protocol
 
 `POST /api/telemetry/ingest` with `Authorization: Bearer <token>` and a JSON body of at
@@ -48,8 +63,9 @@ most 4 KB:
  "bat_mv":3987,"modem_mv":3990,"csq":24}
 ```
 
-`boot_id` is random per start, `seq` restarts at 1. Optional environmental fields for
-later phases: `surface_c`, `air_c`, `rh_pct`. If the modem firmware cannot send custom
+`boot_id` is random per start, `seq` restarts at 1. Optional fields: `ext_power` (true on
+USB), `low_battery` (true on the final reading before the cut-off) and, for later
+phases, `surface_c`, `air_c`, `rh_pct`. If the modem firmware cannot send custom
 headers, set `TOKEN_IN_BODY = true` to send `"token"` in the JSON instead. If HTTPS
 returns SIMCom 7xx codes in `+HTTPACTION`, configure an SSL context (`AT+CSSLCFG`,
 `AT+HTTPPARA="SSLCFG",<ctx>`).
