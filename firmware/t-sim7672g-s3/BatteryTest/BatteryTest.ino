@@ -5,6 +5,15 @@
  * LTE to QTrace (POST /api/telemetry/ingest, "Authorization: Bearer <token>").
  * When the battery is exhausted, the last reading received marks the duration.
  *
+ * Power handling:
+ *  - ext_power: with USB connected the board disconnects the battery divider (GPIO4
+ *    reads ~0 V), so the reading is flagged and QTrace excludes it from estimates.
+ *  - Low-battery cut-off: two readings below LOW_BATTERY_MV send a final reading with
+ *    "low_battery": true, switch the modem off and put the ESP32 in deep sleep. It
+ *    wakes every LOW_SLEEP_MIN minutes only to check the battery, and resumes when
+ *    USB is connected or the cell is back above RESUME_MV. This avoids the brown-out
+ *    restart loop seen at the end of a discharge and protects the cell.
+ *
  * Build with the LilyGo-Modem-Series repository (PlatformIO env T-SIM7670G, which is
  * the same firmware target as the SIM7672G): copy this file to examples/BatteryTest/
  * together with a copy of examples/ATdebug/utilities.h and set
@@ -12,6 +21,7 @@
  * See firmware/README.md.
  */
 #include <Arduino.h>
+#include "esp_sleep.h"
 #include "utilities.h"
 
 #ifndef SerialAT
@@ -20,14 +30,29 @@
 
 // ================== CONFIGURACIÓN ==================
 const char *APN        = "internet.digimobil.es";
-const char *SERVER_URL = "https://demo.technesoluciones.es/api/telemetry/ingest";
+const char *SERVER_URL = "https://demoqms.technesoluciones.es/api/telemetry/ingest";
 const char *TOKEN      = "PEGA_AQUI_EL_TOKEN";     // emitido una vez al registrar el dispositivo
 const char *DEVICE_ID  = "tsim7672-01";            // igual que en QTrace → Monitoring
 // Si el firmware del módem no acepta cabeceras propias (USERDATA), pon true:
 // el token viaja entonces dentro del JSON (QTrace acepta ambas formas).
 const bool  TOKEN_IN_BODY = false;
 const uint32_t INTERVALO_MS = 5UL * 60UL * 1000UL; // 5 minutos
+const int      LOW_BATTERY_MV   = 3300;            // corte por batería baja
+const int      RESUME_MV        = 3700;            // vuelve a arrancar por encima
+const uint32_t LOW_SLEEP_MIN    = 30;              // comprobación durante el corte
+const int      EXT_POWER_ADC_MV = 1000;            // por debajo: USB conectado
 // ===================================================
+
+#ifdef BOARD_BAT_ADC_PIN
+const bool HAS_BAT_ADC = true;
+#else
+const bool HAS_BAT_ADC = false;
+#endif
+
+RTC_DATA_ATTR bool lowBatterySleep = false;        // sobrevive al sueño profundo
+uint8_t lowCount = 0;
+
+void dormirPorBateriaBaja();
 
 uint32_t seq = 0;
 uint32_t ultimoEnvio = 0;
@@ -168,6 +193,7 @@ int enviarJSON(const String &body)
     if (sendAT("AT+HTTPINIT", 5000).indexOf("OK") < 0) return -1;
     sendAT(String("AT+HTTPPARA=\"URL\",\"") + SERVER_URL + "\"");
     sendAT("AT+HTTPPARA=\"CONTENT\",\"application/json\"");
+    sendAT("AT+HTTPPARA=\"SSLCFG\",0");
     if (!TOKEN_IN_BODY) {
         sendAT(String("AT+HTTPPARA=\"USERDATA\",\"Authorization: Bearer ") + TOKEN + "\"");
     }
@@ -203,6 +229,11 @@ void medirYEnviar()
     int batADC   = leerBateriaADC_mV();
     int batModem = leerBateriaModem_mV();
     int csq      = leerCSQ();
+    bool externa = HAS_BAT_ADC && batADC < EXT_POWER_ADC_MV;
+    if (externa) batADC = 0;                      // no es la batería: divisor desconectado
+    if (!externa && batADC > 0 && batADC < LOW_BATTERY_MV) lowCount++;
+    else lowCount = 0;
+    bool bateriaBaja = lowCount >= 2;
 
     String body = "{";
     if (TOKEN_IN_BODY) body += "\"token\":\"" + String(TOKEN) + "\",";
@@ -213,23 +244,67 @@ void medirYEnviar()
     body += "\"bat_mv\":" + String(batADC) + ",";
     body += "\"modem_mv\":" + String(batModem) + ",";
     body += "\"csq\":" + String(csq);
+    if (HAS_BAT_ADC) body += String(",\"ext_power\":") + (externa ? "true" : "false");
+    if (bateriaBaja) body += ",\"low_battery\":true";
     body += "}";
 
     Serial.println("Enviando: " + (TOKEN_IN_BODY ? String("(con token)") : body));
     int st = enviarJSON(body);
     Serial.printf("Resultado HTTP: %d\n", st);
+    if (bateriaBaja) dormirPorBateriaBaja();
+}
+
+// Perfil SSL 0 para la pila HTTP del módem: TLS 1.2+ con SNI. Sin verificación de
+// certificado (cifrado, pero sin autenticar el servidor): cargar la CA y usar
+// authmode 1 antes de un despliegue real. El servidor debe usar un certificado RSA.
+void configurarSSL()
+{
+    sendAT("AT+CSSLCFG=\"sslversion\",0,4");
+    sendAT("AT+CSSLCFG=\"authmode\",0,0");
+    sendAT("AT+CSSLCFG=\"enableSNI\",0,1");
+}
+
+void dormirPorBateriaBaja()
+{
+    Serial.println("Batería baja: apagando módem y entrando en sueño profundo");
+    sendAT("AT+CPOF", 5000);
+    delay(2000);
+    lowBatterySleep = true;
+    esp_sleep_enable_timer_wakeup((uint64_t)LOW_SLEEP_MIN * 60ULL * 1000000ULL);
+    Serial.flush();
+    esp_deep_sleep_start();
 }
 
 void setup()
 {
     Serial.begin(115200);
-    delay(2000);
+    int arranque = leerBateriaADC_mV();
+    bool usb = HAS_BAT_ADC && arranque < EXT_POWER_ADC_MV;
+    if (lowBatterySleep) {
+        // Despertar del corte: solo seguir con USB o con la batería recuperada.
+        if (!usb && arranque < RESUME_MV) {
+            esp_sleep_enable_timer_wakeup((uint64_t)LOW_SLEEP_MIN * 60ULL * 1000000ULL);
+            esp_deep_sleep_start();
+        }
+        lowBatterySleep = false;
+    }
+    if (!usb && arranque > 0 && arranque < LOW_BATTERY_MV) {
+        // Arranque tras un reinicio por caída de tensión: no encender el 4G otra vez.
+        SerialAT.begin(115200, SERIAL_8N1, MODEM_RX_PIN, MODEM_TX_PIN);
+        dormirPorBateriaBaja();               // apaga el módem si seguía encendido
+    }
+    if (usb) {
+        while (!Serial && millis() < 15000) delay(100);   // da tiempo a abrir el monitor
+    } else {
+        delay(500);
+    }
     Serial.println("\n=== Prueba de batería T-SIM7672G-S3 ===");
     snprintf(bootId, sizeof(bootId), "%08lx", (unsigned long)esp_random());
 
     SerialAT.begin(115200, SERIAL_8N1, MODEM_RX_PIN, MODEM_TX_PIN);
     modemPowerOn();
     sendAT("ATE0");                           // sin eco, respuestas más limpias
+    configurarSSL();
 
     if (conectarRed()) Serial.println("Red OK");
     else Serial.println("Sin red, se reintentará");

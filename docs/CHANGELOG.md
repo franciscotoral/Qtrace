@@ -1,5 +1,14 @@
 # Change log
 
+## Candidate: device power state and battery calibration (2026-11-01)
+
+- Schema v6 (additive): `ext_power` and `low_battery` per reading; battery-ADC capability and calibrated curve per device. Existing readings are untouched; the USB state of older readings is inferred.
+- Readings on external power show *External power*, are shaded on the chart and are excluded from charge and drain estimates; estimates use only the current stretch on battery.
+- Low-battery readings are audited and a silent device after one is shown as *Low-battery shutdown*.
+- `GET /api/devices/{id}/sessions` lists sessions and their stretches on battery with how each ended; the device page can show any earlier session.
+- Per-device calibration from a complete discharge (`POST/DELETE /api/devices/{id}/calibration`), audited and reversible.
+- Firmware: reports USB power, low-battery cut-off with modem power-off and deep sleep, resumes on USB or recovered battery, and keeps the SSL profile verified in the field.
+
 ## Fix: battery remaining-time estimate (2026-10-27)
 
 - The drain rate now averages the whole reporting session instead of the last two hours, with median-smoothed end points. On the flat LiPo plateau the previous window reported about 0.5 %/h and 130 h remaining for a session that was really draining about 1.75 %/h.

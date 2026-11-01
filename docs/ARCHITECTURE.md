@@ -9,7 +9,7 @@ Single-process FastAPI application, same-origin browser UI, SQLite persistence, 
 | `rig.py` | Atomic CSV validation against approved design revisions |
 | `controls.py` | Evidence, design approval, audit verification, frozen handover packages |
 | `registers.py` | Immutable requirement/ITP revisions, approval, elements, audit findings |
-| `telemetry.py` | Device registry and tokens, authenticated ingest, reporting sessions, battery estimation |
+| `telemetry.py` | Device registry and tokens, authenticated ingest, power state, sessions and stretches on battery, battery estimation and per-device calibration |
 | `security.py` | Named account verification, signed session, explicit demo identities |
 | `middleware.py` | Body limit before multipart parsing, same-origin writes, access logging, security headers |
 | `dependencies.py` | Transaction boundary and conflict handling |

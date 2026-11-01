@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 
-VERSION = 5
+VERSION = 6
 
 
 def migrate(con, demo=False):
@@ -151,6 +151,22 @@ def migrate(con, demo=False):
         if demo and not con.execute("SELECT 1 FROM devices").fetchone():
             seed_demo_device(con)
         con.execute("PRAGMA user_version = 5")
+    if version < 6:
+        for table, column, declaration in [
+            ("telemetry", "ext_power", "INTEGER"),
+            ("telemetry", "low_battery", "INTEGER NOT NULL DEFAULT 0"),
+            ("devices", "battery_adc", "INTEGER NOT NULL DEFAULT 0"),
+            ("devices", "battery_curve", "TEXT"),
+            ("devices", "battery_curve_source", "TEXT"),
+        ]:
+            existing = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+            if column not in existing:
+                con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
+        # Devices that already reported a battery ADC value keep that capability.
+        con.execute(
+            "UPDATE devices SET battery_adc=1 WHERE id IN (SELECT DISTINCT device_id FROM telemetry WHERE bat_mv IS NOT NULL)"
+        )
+        con.execute("PRAGMA user_version = 6")
     con.commit()
 
 
