@@ -103,12 +103,45 @@ function batteryChart(points) {
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${s}</svg>`;
 }
 
+// Route map: OpenStreetMap tiles (Web Mercator) under an SVG track, scaled by CSS.
+function routeMap(points) {
+  const W = 640, H = 360, T = 256;
+  const lat = points.map((p) => p.lat), lon = points.map((p) => p.lon);
+  const world = (la, lo, z) => {
+    const n = T * 2 ** z, r = (la * Math.PI) / 180;
+    return [((lo + 180) / 360) * n, ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n];
+  };
+  let z = 18;
+  for (; z > 2; z--) {
+    const [x1, y1] = world(Math.max(...lat), Math.min(...lon), z), [x2, y2] = world(Math.min(...lat), Math.max(...lon), z);
+    if (x2 - x1 < W * 0.85 && y2 - y1 < H * 0.85) break;
+  }
+  const [cx, cy] = world((Math.max(...lat) + Math.min(...lat)) / 2, (Math.max(...lon) + Math.min(...lon)) / 2, z);
+  const ox = cx - W / 2, oy = cy - H / 2, max = 2 ** z;
+  let tiles = "";
+  for (let tx = Math.floor(ox / T); tx <= Math.floor((ox + W) / T); tx++) {
+    for (let ty = Math.floor(oy / T); ty <= Math.floor((oy + H) / T); ty++) {
+      if (ty < 0 || ty >= max) continue;
+      const wx = ((tx % max) + max) % max;
+      tiles += `<img alt="" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" src="https://tile.openstreetmap.org/${z}/${wx}/${ty}.png" style="position:absolute;left:${(((tx * T - ox) / W) * 100).toFixed(3)}%;top:${(((ty * T - oy) / H) * 100).toFixed(3)}%;width:${((T / W) * 100).toFixed(3)}%;height:${((T / H) * 100).toFixed(3)}%">`;
+    }
+  }
+  const xy = points.map((p) => { const [x, y] = world(p.lat, p.lon, z); return [(x - ox).toFixed(1), (y - oy).toFixed(1)]; });
+  const [sx, sy] = xy[0], [ex, ey] = xy[xy.length - 1];
+  return `<div class="route-map" role="img" aria-label="Route with ${points.length} positions">${tiles}
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${xy.map((q) => q.join(",")).join(" ")}" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" opacity=".8"/><polyline points="${xy.map((q) => q.join(",")).join(" ")}" fill="none" stroke="var(--spruce)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${sx}" cy="${sy}" r="7" fill="var(--ok)" stroke="#fff" stroke-width="2"/><circle cx="${ex}" cy="${ey}" r="7" fill="var(--bad)" stroke="#fff" stroke-width="2"/></svg>
+    <span class="route-credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</span></div>`;
+}
+
 async function deviceDetail(rawId, bootParam) {
   const id = decodeURIComponent(rawId);
   const base = `/api/devices/${encodeURIComponent(id)}`;
   const d = await api(base);
   const boot = bootParam ? +bootParam : d.boot_count;
-  const [readings, sessions] = d.boot_count ? await Promise.all([api(`${base}/telemetry?boot=${boot}`), api(`${base}/sessions`)]) : [[], []];
+  const [readings, sessions, trackData] = d.boot_count ? await Promise.all([api(`${base}/telemetry?boot=${boot}`), api(`${base}/sessions`), api(`${base}/track?boot=${boot}`)]) : [[], [], { points: [] }];
+  const pts = trackData.points;
+  const lastFix = pts[pts.length - 1];
   const s = d.session;
   const current = boot === d.boot_count;
   const t0 = readings.length ? Date.parse(readings[0].received_at) : 0;
@@ -137,6 +170,15 @@ async function deviceDetail(rawId, bootParam) {
     <div class="legend"><span><i style="background:var(--spruce)"></i>Voltage (left axis)</span><span><i style="background:var(--muted)"></i>Estimated charge (right axis)</span><span><i style="background:var(--info-soft);border:1px solid var(--info)"></i>External power</span></div>
     <p class="small muted">${src ? `Charge uses this device's own curve, calibrated from session ${src.boot} (${fmtNum(src.hours, 1)} h on battery, ${fmtNum(src.v_start, 2)} → ${fmtNum(src.v_end, 2)} V).` : "Charge is interpolated from a generic LiPo voltage curve until this device is calibrated."} It is an estimate, not a fuel-gauge measurement. Gaps longer than two intervals are drawn as breaks.</p>
   </section>
+  ${pts.length || readings.some((r) => r.gnss_sats !== null && r.gnss_sats !== undefined) ? `<section class="panel"><div class="panel-h"><h2>Route</h2><span class="small muted">${pts.length} positions${lastFix ? ` · last fix ${esc(fmtDT(lastFix.received_at))} UTC · ${lastFix.gnss_sats ?? "—"} satellites` : ""}</span></div>
+    ${pts.length >= 2 ? routeMap(pts) : `<p class="muted">${pts.length ? "One position so far. The route appears from the second fix." : "Waiting for a GPS fix: keep the antenna's metal face towards the open sky."}</p>`}
+    ${pts.length ? `<section class="kpis" aria-label="Route summary">
+      <div class="kpi"><span class="v">${fmtNum(trackData.distance_km, 2)}</span><span class="l">Distance, km</span></div>
+      <div class="kpi"><span class="v">${fmtHours(trackData.duration_h)}</span><span class="l">Time</span></div>
+      <div class="kpi"><span class="v">${fmtNum(trackData.avg_speed_kmh, 1)}</span><span class="l">Average speed, km/h</span></div>
+      <div class="kpi"><span class="v">${fmtNum(lastFix.alt_m, 0)}</span><span class="l">Altitude, m</span></div></section>
+    <div class="row"><a class="btn sm" href="${base}/track.gpx?boot=${boot}" download>Download GPX</a><a class="btn sm" href="https://www.openstreetmap.org/?mlat=${lastFix.lat}&amp;mlon=${lastFix.lon}#map=17/${lastFix.lat}/${lastFix.lon}" target="_blank" rel="noopener">Last position on OpenStreetMap</a></div>` : ""}
+  </section>` : ""}
   <section class="panel"><div class="panel-h"><h2>Sessions and discharges</h2><span class="small muted">A session starts at every restart; stretches on battery end when it is plugged in or stops</span></div>
     ${sessions.length ? `<div class="tbl"><table><thead><tr><th>Session</th><th>Started (UTC)</th><th>Duration</th><th>On battery</th></tr></thead><tbody>
     ${sessions.map((x) => `<tr><td><a href="#/device/${encodeURIComponent(d.id)}/session/${x.boot}" class="mono">${x.boot}</a>${x.boot === d.boot_count ? ' <span class="small muted">current</span>' : ""}</td><td class="small mono">${esc(fmtDT(x.started_at))}</td><td class="num small">${fmtNum(x.duration_h, 1)} h · ${x.readings}</td>

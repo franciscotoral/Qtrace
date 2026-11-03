@@ -1,5 +1,12 @@
 # Change log
 
+## Candidate: GNSS positions and route view (2026-11-03)
+
+- Schema v7 (additive): `lat`, `lon`, `alt_m`, `speed_kmh`, `gnss_sats` per reading; latitude and longitude must arrive together and 0,0 is rejected.
+- `GET /api/devices/{id}/track` (positions, distance, duration, average speed) and `GET /api/devices/{id}/track.gpx` (GPX 1.1 export).
+- Device page: route map on OpenStreetMap tiles with start/end markers, route summary, GPX download.
+- Firmware: built-in GNSS of the SIM7672G (`AT+CGNSSPWR`, `AT+CGNSSINFO`), a reading every 45 s while `GPS_ENABLED`.
+
 ## Candidate: device power state and battery calibration (2026-11-01)
 
 - Schema v6 (additive): `ext_power` and `low_battery` per reading; battery-ADC capability and calibrated curve per device. Existing readings are untouched; the USB state of older readings is inferred.

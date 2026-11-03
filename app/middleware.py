@@ -50,7 +50,7 @@ class Guard:
                         (b"referrer-policy", b"same-origin"),
                         (
                             b"content-security-policy",
-                            b"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+                            b"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
                         ),
                         (b"cache-control", b"no-store"),
                     ]
