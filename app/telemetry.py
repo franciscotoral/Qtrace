@@ -15,7 +15,8 @@ import statistics
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import Field, field_validator
+from fastapi.responses import Response as PlainResponse
+from pydantic import Field, field_validator, model_validator
 
 from .audit import log, now_iso
 from .controls import StrictModel
@@ -127,6 +128,19 @@ class Reading(StrictModel):
     rh_pct: float | None = Field(default=None, ge=0, le=100)
     ext_power: bool | None = None
     low_battery: bool = False
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    alt_m: float | None = Field(default=None, ge=-500, le=9000)
+    speed_kmh: float | None = Field(default=None, ge=0, le=500)
+    gnss_sats: int | None = Field(default=None, ge=0, le=99)
+
+    @model_validator(mode="after")
+    def position_pair(self):
+        if (self.lat is None) != (self.lon is None):
+            raise ValueError("lat and lon must be sent together")
+        if self.lat == 0 and self.lon == 0:
+            raise ValueError("0,0 is not a valid position fix")
+        return self
 
     @field_validator("csq")
     @classmethod
@@ -210,7 +224,7 @@ def ingest(body: Reading, request: Request, con=Depends(get_con, scope="function
     values["ext_power"] = int(is_external(values, device))
     values["low_battery"] = int(body.low_battery)
     con.execute(
-        "INSERT INTO telemetry(device_id,boot,received_at,seq,uptime_s,bat_mv,modem_mv,csq,surface_c,air_c,rh_pct,dew_point_c,ext_power,low_battery) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO telemetry(device_id,boot,received_at,seq,uptime_s,bat_mv,modem_mv,csq,surface_c,air_c,rh_pct,dew_point_c,ext_power,low_battery,lat,lon,alt_m,speed_kmh,gnss_sats) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             device["id"],
             boot,
@@ -229,6 +243,11 @@ def ingest(body: Reading, request: Request, con=Depends(get_con, scope="function
                     "dew_point_c",
                     "ext_power",
                     "low_battery",
+                    "lat",
+                    "lon",
+                    "alt_m",
+                    "speed_kmh",
+                    "gnss_sats",
                 )
             ),
         ),
@@ -755,3 +774,80 @@ def reset_calibration(
         {"device": did},
     )
     return {"id": did, "battery_curve": None}
+
+
+# ---------------------------------------------------------------- GNSS track
+def haversine_km(a, b):
+    lat1, lon1, lat2, lon2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = (
+        math.sin((lat2 - lat1) / 2) ** 2
+        + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    )
+    return 2 * 6371.0088 * math.asin(math.sqrt(h))
+
+
+def track_points(con, did, boot):
+    return rows(
+        con.execute(
+            "SELECT seq,received_at,lat,lon,alt_m,speed_kmh,gnss_sats FROM telemetry WHERE device_id=? AND boot=? AND lat IS NOT NULL ORDER BY seq",
+            (did, boot),
+        )
+    )
+
+
+@router.get("/devices/{did}/track")
+def track(did: str, boot: int | None = None, con=Depends(get_con, scope="function")):
+    """Positions reported in one session, with distance and duration."""
+    device = device_or_404(con, did)
+    boot = boot if boot is not None else device["boot_count"]
+    points = track_points(con, did, boot)
+    distance = sum(
+        haversine_km((a["lat"], a["lon"]), (b["lat"], b["lon"]))
+        for a, b in zip(points, points[1:])
+    )
+    hours = (
+        (
+            parse_ts(points[-1]["received_at"]) - parse_ts(points[0]["received_at"])
+        ).total_seconds()
+        / 3600
+        if len(points) > 1
+        else 0
+    )
+    return {
+        "boot": boot,
+        "points": points,
+        "distance_km": round(distance, 3),
+        "duration_h": round(hours, 3),
+        "avg_speed_kmh": round(distance / hours, 2) if hours >= 0.01 else None,
+    }
+
+
+@router.get("/devices/{did}/track.gpx")
+def track_gpx(
+    did: str, boot: int | None = None, con=Depends(get_con, scope="function")
+):
+    """GPX 1.1 export of one session's positions (opens in any map application)."""
+    device = device_or_404(con, did)
+    boot = boot if boot is not None else device["boot_count"]
+    points = track_points(con, did, boot)
+    from xml.sax.saxutils import escape
+
+    segments = "".join(
+        f'<trkpt lat="{p["lat"]:.6f}" lon="{p["lon"]:.6f}">'
+        + (f"<ele>{p['alt_m']:.1f}</ele>" if p["alt_m"] is not None else "")
+        + f"<time>{escape(parse_ts(p['received_at']).astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))}</time></trkpt>"
+        for p in points
+    )
+    name = escape(f"{device['id']} session {boot}")
+    gpx = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<gpx version="1.1" creator="QTrace" xmlns="http://www.topografix.com/GPX/1/1">'
+        f"<trk><name>{name}</name><trkseg>{segments}</trkseg></trk></gpx>"
+    )
+    return PlainResponse(
+        gpx,
+        media_type="application/gpx+xml",
+        headers={
+            "Content-Disposition": f'attachment; filename="{device["id"]}-session-{boot}.gpx"'
+        },
+    )

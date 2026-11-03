@@ -271,3 +271,8 @@ select{min-width:0}.form{gap:14px}.form label{gap:7px}.form input[type=text]{fon
 .setup-jumps a{border:1px solid var(--line);background:var(--sunk);color:var(--ink);padding:7px 10px;border-radius:999px;text-decoration:none;font-size:12px;font-weight:600}
 .setup-jumps a:hover,.setup-jumps a:focus-visible{border-color:var(--spruce-2);color:var(--spruce)}
 #view [id^="setup-section-"]{scroll-margin-top:20px}
+.route-map{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:var(--r);border:1px solid var(--line);background:var(--sunk)}
+.route-map img{max-width:none;user-select:none}
+.route-map svg{position:absolute;inset:0;width:100%;height:100%}
+.route-credit{position:absolute;right:0;bottom:0;font-size:11px;background:rgba(255,255,255,.85);color:#333;padding:2px 6px;border-top-left-radius:4px}
+.route-credit a{color:#333}
