@@ -5,6 +5,7 @@ Run locally:  uvicorn app.main:app --reload
 
 import html
 import math
+import mimetypes
 import os
 from collections import Counter
 from contextlib import asynccontextmanager
@@ -52,6 +53,8 @@ from .security import (
 )
 
 BASE = os.path.dirname(__file__)
+# Browsers expect the web app manifest with its registered media type.
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 UPLOAD_DIR = os.environ.get("QMS_UPLOADS", os.path.join(BASE, "..", "data", "uploads"))
 RESET_TOKEN = os.environ.get("DEMO_RESET_TOKEN", "")
 MAX_PHOTO_BYTES = 8 * 1024 * 1024
