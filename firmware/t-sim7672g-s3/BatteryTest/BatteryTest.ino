@@ -55,6 +55,10 @@ const bool HAS_BAT_ADC = true;
 const bool HAS_BAT_ADC = false;
 #endif
 
+// Tipos antes de cualquier función: el preprocesador .ino genera prototipos al
+// principio del archivo, y leerGPS() devuelve un Fix.
+struct Fix { bool ok; double lat, lon; float alt, kmh; int sats; };
+
 RTC_DATA_ATTR bool lowBatterySleep = false;        // sobrevive al sueño profundo
 uint8_t lowCount = 0;
 
@@ -193,7 +197,6 @@ int leerCSQ()
 }
 
 // ---------- GNSS ----------
-struct Fix { bool ok; double lat, lon; float alt, kmh; int sats; };
 
 void activarGPS()
 {
