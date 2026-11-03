@@ -1,5 +1,9 @@
 # Change log
 
+## Candidate: installable web app (2026-11-03)
+
+- Web app manifest, QTrace icon (SVG, 192/512 PNG, maskable variants, Apple touch icon) and theme colour, so the workspace can be added to a phone's home screen and opens full-screen. No service worker: the app stays online-only and is never served from a stale cache.
+
 ## Candidate: GNSS positions and route view (2026-11-03)
 
 - Schema v7 (additive): `lat`, `lon`, `alt_m`, `speed_kmh`, `gnss_sats` per reading; latitude and longitude must arrive together and 0,0 is rejected.
