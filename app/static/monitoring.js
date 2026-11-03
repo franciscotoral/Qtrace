@@ -171,7 +171,7 @@ async function deviceDetail(rawId, bootParam) {
     <p class="small muted">${src ? `Charge uses this device's own curve, calibrated from session ${src.boot} (${fmtNum(src.hours, 1)} h on battery, ${fmtNum(src.v_start, 2)} → ${fmtNum(src.v_end, 2)} V).` : "Charge is interpolated from a generic LiPo voltage curve until this device is calibrated."} It is an estimate, not a fuel-gauge measurement. Gaps longer than two intervals are drawn as breaks.</p>
   </section>
   ${pts.length || readings.some((r) => r.gnss_sats !== null && r.gnss_sats !== undefined) ? `<section class="panel"><div class="panel-h"><h2>Route</h2><span class="small muted">${pts.length} positions${lastFix ? ` · last fix ${esc(fmtDT(lastFix.received_at))} UTC · ${lastFix.gnss_sats ?? "—"} satellites` : ""}</span></div>
-    ${pts.length >= 2 ? routeMap(pts) : `<p class="muted">${pts.length ? "One position so far. The route appears from the second fix." : "Waiting for a GPS fix: keep the antenna's metal face towards the open sky."}</p>`}
+    ${pts.length >= 2 ? routeMap(pts) : `<p class="muted">${pts.length ? "One position so far. The route appears from the second fix." : `Waiting for a GPS fix${(() => { const r = [...readings].reverse().find((x) => x.gnss_sats !== null && x.gnss_sats !== undefined); return r ? ` · ${r.gnss_sats} satellites in view at the last reading` : ""; })()}. Keep the antenna's metal face towards the open sky; the first fix can take a few minutes.`}</p>`}
     ${pts.length ? `<section class="kpis" aria-label="Route summary">
       <div class="kpi"><span class="v">${fmtNum(trackData.distance_km, 2)}</span><span class="l">Distance, km</span></div>
       <div class="kpi"><span class="v">${fmtHours(trackData.duration_h)}</span><span class="l">Time</span></div>
