@@ -227,6 +227,7 @@ Fix leerGPS()
     if (p < 0) return f;
     String line = r.substring(p + 11, r.indexOf('\n', p) < 0 ? r.length() : r.indexOf('\n', p));
     line.trim();
+    for (int i = 1; i <= 4; i++) f.sats += campo(line, i).toInt();
     int mode = campo(line, 0).toInt();
     if (mode != 2 && mode != 3) return f;        // sin fix 2D/3D todavía
     f.lat = campo(line, 5).toDouble();
@@ -235,7 +236,6 @@ Fix leerGPS()
     if (campo(line, 8).startsWith("W")) f.lon = -f.lon;
     f.alt = campo(line, 11).toFloat();
     f.kmh = campo(line, 12).toFloat() * 1.852f;  // nudos → km/h
-    for (int i = 1; i <= 4; i++) f.sats += campo(line, i).toInt();
     f.ok = !(f.lat == 0 && f.lon == 0) && fabs(f.lat) <= 90 && fabs(f.lon) <= 180;
     return f;
 }
@@ -304,8 +304,9 @@ void medirYEnviar()
     if (fix.ok) {
         body += ",\"lat\":" + String(fix.lat, 6) + ",\"lon\":" + String(fix.lon, 6);
         body += ",\"alt_m\":" + String(fix.alt, 1) + ",\"speed_kmh\":" + String(fix.kmh, 1);
-        body += ",\"gnss_sats\":" + String(fix.sats);
     }
+    // Sin posición también se informa: QTrace muestra "esperando fix" y los satélites.
+    if (GPS_ENABLED) body += ",\"gnss_sats\":" + String(fix.sats);
     body += "}";
 
     Serial.println("Enviando: " + (TOKEN_IN_BODY ? String("(con token)") : body));
