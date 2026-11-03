@@ -206,6 +206,13 @@ void activarGPS()
     sendAT(String("AT+CGSETV=") + MODEM_GPS_ENABLE_GPIO + "," + MODEM_GPS_ENABLE_LEVEL);
 #endif
     sendAT("AT+CGNSSPWR=1", 10000, "READY");   // responde +CGNSSPWR: READY!
+    sendAT("AT+CGNSSMODE=15");                 // GPS + GLONASS + Galileo + BeiDou
+}
+
+// GPS asistido: descarga efemérides por LTE para fijar posición en segundos.
+void asistirGPS()
+{
+    sendAT("AT+CAGPS", 30000, "+AGPS:");       // +AGPS: success
 }
 
 String campo(const String &s, int n)
@@ -308,7 +315,7 @@ void medirYEnviar()
         body += ",\"lat\":" + String(fix.lat, 6) + ",\"lon\":" + String(fix.lon, 6);
         body += ",\"alt_m\":" + String(fix.alt, 1) + ",\"speed_kmh\":" + String(fix.kmh, 1);
     }
-    // Sin posición también se informa: QTrace muestra "esperando fix" y los satélites.
+    // Sin posición el módem deja vacíos los satélites: se envía 0 = "sin fix".
     if (GPS_ENABLED) body += ",\"gnss_sats\":" + String(fix.sats);
     body += "}";
 
@@ -372,7 +379,10 @@ void setup()
     configurarSSL();
     if (GPS_ENABLED) activarGPS();
 
-    if (conectarRed()) Serial.println("Red OK");
+    if (conectarRed()) {
+        Serial.println("Red OK");
+        if (GPS_ENABLED) asistirGPS();
+    }
     else Serial.println("Sin red, se reintentará");
 
     medirYEnviar();
