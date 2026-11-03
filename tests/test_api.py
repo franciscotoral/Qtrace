@@ -119,3 +119,18 @@ def test_rig_data_import_flags_out_of_tolerance_columns(client):
 def test_dossier_renders(client):
     r = client.get(f"/dossier/{p4(client)['id']}")
     assert r.status_code == 200 and "Relationshandling" in r.text
+
+
+def test_installable_web_app_manifest_and_icons(client):
+    page = client.get("/").text
+    assert 'rel="manifest" href="/manifest.webmanifest"' in page
+    assert 'rel="apple-touch-icon"' in page
+    manifest = client.get("/manifest.webmanifest")
+    assert manifest.headers["content-type"].startswith("application/manifest+json")
+    data = manifest.json()
+    assert data["display"] == "standalone" and data["start_url"].startswith("/")
+    purposes = {icon["purpose"] for icon in data["icons"]}
+    assert {"any", "maskable"} <= purposes
+    for icon in data["icons"] + [{"src": "/icons/apple-touch-icon.png"}]:
+        response = client.get(icon["src"])
+        assert response.status_code == 200, icon["src"]
