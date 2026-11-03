@@ -5,6 +5,10 @@
  * LTE to QTrace (POST /api/telemetry/ingest, "Authorization: Bearer <token>").
  * When the battery is exhausted, the last reading received marks the duration.
  *
+ * GNSS: with GPS_ENABLED the modem's built-in receiver is switched on and each
+ * reading carries lat/lon/alt_m/speed_kmh/gnss_sats once there is a fix. QTrace draws
+ * the route of each session. Use GPS_INTERVAL_MS (45 s) for a walk.
+ *
  * Power handling:
  *  - ext_power: with USB connected the board disconnects the battery divider (GPIO4
  *    reads ~0 V), so the reading is flagged and QTrace excludes it from estimates.
@@ -36,7 +40,9 @@ const char *DEVICE_ID  = "tsim7672-01";            // igual que en QTrace → Mo
 // Si el firmware del módem no acepta cabeceras propias (USERDATA), pon true:
 // el token viaja entonces dentro del JSON (QTrace acepta ambas formas).
 const bool  TOKEN_IN_BODY = false;
-const uint32_t INTERVALO_MS = 5UL * 60UL * 1000UL; // 5 minutos
+const bool     GPS_ENABLED  = true;               // GPS integrado del SIM7672G
+const uint32_t GPS_INTERVAL_MS = 45UL * 1000UL;    // con GPS: un punto cada 45 s
+const uint32_t INTERVALO_MS = GPS_ENABLED ? GPS_INTERVAL_MS : 5UL * 60UL * 1000UL;
 const int      LOW_BATTERY_MV   = 3300;            // corte por batería baja
 const int      RESUME_MV        = 3700;            // vuelve a arrancar por encima
 const uint32_t LOW_SLEEP_MIN    = 30;              // comprobación durante el corte
@@ -186,6 +192,54 @@ int leerCSQ()
     return r.substring(p + 5).toInt();
 }
 
+// ---------- GNSS ----------
+struct Fix { bool ok; double lat, lon; float alt, kmh; int sats; };
+
+void activarGPS()
+{
+#ifdef MODEM_GPS_ENABLE_GPIO
+    // El LDO del GPS se alimenta desde un GPIO del propio módem.
+    sendAT(String("AT+CGDRT=") + MODEM_GPS_ENABLE_GPIO + ",1");
+    sendAT(String("AT+CGSETV=") + MODEM_GPS_ENABLE_GPIO + "," + MODEM_GPS_ENABLE_LEVEL);
+#endif
+    sendAT("AT+CGNSSPWR=1", 10000, "READY");   // responde +CGNSSPWR: READY!
+}
+
+String campo(const String &s, int n)
+{
+    int start = 0;
+    for (int i = 0; i < n; i++) {
+        start = s.indexOf(',', start);
+        if (start < 0) return "";
+        start++;
+    }
+    int end = s.indexOf(',', start);
+    return s.substring(start, end < 0 ? s.length() : end);
+}
+
+// +CGNSSINFO: <mode>,<GPS-SVs>,<BEIDOU-SVs>,<GLONASS-SVs>,<GALILEO-SVs>,<lat>,<N/S>,
+//             <lon>,<E/W>,<date>,<UTC-time>,<alt>,<speed knots>,<course>,...
+Fix leerGPS()
+{
+    Fix f = {false, 0, 0, 0, 0, 0};
+    String r = sendAT("AT+CGNSSINFO", 3000);
+    int p = r.indexOf("+CGNSSINFO:");
+    if (p < 0) return f;
+    String line = r.substring(p + 11, r.indexOf('\n', p) < 0 ? r.length() : r.indexOf('\n', p));
+    line.trim();
+    for (int i = 1; i <= 4; i++) f.sats += campo(line, i).toInt();
+    int mode = campo(line, 0).toInt();
+    if (mode != 2 && mode != 3) return f;        // sin fix 2D/3D todavía
+    f.lat = campo(line, 5).toDouble();
+    f.lon = campo(line, 7).toDouble();
+    if (campo(line, 6).startsWith("S")) f.lat = -f.lat;
+    if (campo(line, 8).startsWith("W")) f.lon = -f.lon;
+    f.alt = campo(line, 11).toFloat();
+    f.kmh = campo(line, 12).toFloat() * 1.852f;  // nudos → km/h
+    f.ok = !(f.lat == 0 && f.lon == 0) && fabs(f.lat) <= 90 && fabs(f.lon) <= 180;
+    return f;
+}
+
 // ---------- envío HTTP ----------
 int enviarJSON(const String &body)
 {
@@ -234,6 +288,7 @@ void medirYEnviar()
     if (!externa && batADC > 0 && batADC < LOW_BATTERY_MV) lowCount++;
     else lowCount = 0;
     bool bateriaBaja = lowCount >= 2;
+    Fix fix = GPS_ENABLED ? leerGPS() : Fix{false, 0, 0, 0, 0, 0};
 
     String body = "{";
     if (TOKEN_IN_BODY) body += "\"token\":\"" + String(TOKEN) + "\",";
@@ -246,6 +301,12 @@ void medirYEnviar()
     body += "\"csq\":" + String(csq);
     if (HAS_BAT_ADC) body += String(",\"ext_power\":") + (externa ? "true" : "false");
     if (bateriaBaja) body += ",\"low_battery\":true";
+    if (fix.ok) {
+        body += ",\"lat\":" + String(fix.lat, 6) + ",\"lon\":" + String(fix.lon, 6);
+        body += ",\"alt_m\":" + String(fix.alt, 1) + ",\"speed_kmh\":" + String(fix.kmh, 1);
+    }
+    // Sin posición también se informa: QTrace muestra "esperando fix" y los satélites.
+    if (GPS_ENABLED) body += ",\"gnss_sats\":" + String(fix.sats);
     body += "}";
 
     Serial.println("Enviando: " + (TOKEN_IN_BODY ? String("(con token)") : body));
@@ -267,6 +328,7 @@ void configurarSSL()
 void dormirPorBateriaBaja()
 {
     Serial.println("Batería baja: apagando módem y entrando en sueño profundo");
+    if (GPS_ENABLED) sendAT("AT+CGNSSPWR=0", 3000);
     sendAT("AT+CPOF", 5000);
     delay(2000);
     lowBatterySleep = true;
@@ -305,6 +367,7 @@ void setup()
     modemPowerOn();
     sendAT("ATE0");                           // sin eco, respuestas más limpias
     configurarSSL();
+    if (GPS_ENABLED) activarGPS();
 
     if (conectarRed()) Serial.println("Red OK");
     else Serial.println("Sin red, se reintentará");

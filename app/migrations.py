@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 
-VERSION = 6
+VERSION = 7
 
 
 def migrate(con, demo=False):
@@ -167,6 +167,18 @@ def migrate(con, demo=False):
             "UPDATE devices SET battery_adc=1 WHERE id IN (SELECT DISTINCT device_id FROM telemetry WHERE bat_mv IS NOT NULL)"
         )
         con.execute("PRAGMA user_version = 6")
+    if version < 7:
+        for column, declaration in [
+            ("lat", "REAL"),
+            ("lon", "REAL"),
+            ("alt_m", "REAL"),
+            ("speed_kmh", "REAL"),
+            ("gnss_sats", "INTEGER"),
+        ]:
+            existing = {r[1] for r in con.execute("PRAGMA table_info(telemetry)")}
+            if column not in existing:
+                con.execute(f"ALTER TABLE telemetry ADD COLUMN {column} {declaration}")
+        con.execute("PRAGMA user_version = 7")
     con.commit()
 
 

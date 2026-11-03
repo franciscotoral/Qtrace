@@ -38,6 +38,15 @@ Charge fully over USB, connect the cell to the JST connector, **unplug USB** (it
 otherwise charge the cell) and press RST. When the device page in QTrace changes to
 *No recent data*, the session duration is the endurance result.
 
+## GNSS (route recording)
+
+With `GPS_ENABLED = true` the sketch powers the modem's GNSS receiver and adds
+`lat`, `lon`, `alt_m`, `speed_kmh` and `gnss_sats` to each reading once there is a
+2D/3D fix, sending every `GPS_INTERVAL_MS` (45 s). Connect the ceramic patch antenna to
+the IPEX connector marked **GPS** (not the LTE one), metal face up, under open sky. A
+first fix usually takes 1–5 minutes. GNSS adds roughly 25–30 mA. Set
+`GPS_ENABLED = false` to return to the 5-minute battery test.
+
 ## Power handling
 
 - **USB detection.** With USB connected the board disconnects the battery divider, so

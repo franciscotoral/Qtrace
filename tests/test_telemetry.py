@@ -309,7 +309,7 @@ def test_migration_from_v4_adds_monitoring_without_touching_records():
     }
     migrate(con)
     migrate(con)
-    assert con.execute("PRAGMA user_version").fetchone()[0] == VERSION == 6
+    assert con.execute("PRAGMA user_version").fetchone()[0] == VERSION == 7
     for table, count in before.items():
         assert con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == count
     assert con.execute("SELECT COUNT(*) FROM devices").fetchone()[0] == 0
@@ -538,3 +538,56 @@ def test_calibration_rejects_incomplete_or_short_discharges(client, monkeypatch)
         == 409
     )
     assert client.post(url, json={"boot": 2}).status_code == 409  # too short
+
+
+def test_gnss_positions_track_and_gpx(client, monkeypatch):
+    clock = Clock(monkeypatch)
+    token = register(client)
+    # A short walk northwards: ~0.11 km per reading.
+    for i in range(10):
+        response = send(
+            client,
+            token,
+            i + 1,
+            uptime=25 + 45 * i,
+            boot_id="gp01",
+            bat_mv=4000,
+            lat=40.4168 + 0.001 * i,
+            lon=-3.7038,
+            alt_m=650.5,
+            speed_kmh=4.8,
+            gnss_sats=9,
+        )
+        assert response.status_code == 200, response.text
+        clock.tick(1)
+    # Readings without a fix are stored without a position.
+    assert (
+        send(client, token, 11, uptime=500, boot_id="gp01", bat_mv=4000).status_code
+        == 200
+    )
+    track = client.get("/api/devices/site-node-01/track").json()
+    assert len(track["points"]) == 10
+    assert track["distance_km"] == pytest.approx(1.0, abs=0.02)
+    assert track["duration_h"] == pytest.approx(9 / 60, abs=0.001)
+    assert track["avg_speed_kmh"] == pytest.approx(6.67, abs=0.1)
+    gpx = client.get("/api/devices/site-node-01/track.gpx")
+    assert gpx.headers["content-type"].startswith("application/gpx+xml")
+    assert gpx.text.count("<trkpt") == 10 and 'lat="40.416800"' in gpx.text
+    assert "<ele>650.5</ele>" in gpx.text
+    empty = client.get("/api/devices/site-node-01/track?boot=99").json()
+    assert empty["points"] == [] and empty["distance_km"] == 0
+
+
+def test_gnss_validation(client):
+    token = register(client)
+    for values in (
+        {"lat": 40.4},
+        {"lon": -3.7},
+        {"lat": 0, "lon": 0},
+        {"lat": 95, "lon": 0.1},
+        {"lat": 40.4, "lon": -3.7, "speed_kmh": -1},
+    ):
+        assert send(client, token, 1, **values).status_code == 422, values
+    csp = client.get("/").headers["content-security-policy"]
+    assert "img-src 'self' data: blob: https://tile.openstreetmap.org" in csp
+    assert "script-src 'self';" in csp
