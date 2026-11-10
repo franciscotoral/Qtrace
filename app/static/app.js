@@ -133,8 +133,15 @@ window.addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); })
 
 /* ---------------- dashboard ---------------- */
 async function dashboard() {
-  const [d, ncrList] = await Promise.all([api("/api/dashboard"), api("/api/ncrs")]);
+  const [d, ncrList, devices] = await Promise.all([api("/api/dashboard"), api("/api/ncrs"), api("/api/devices").catch(() => null)]);
   const k = d.kpi;
+  const readyCount = Number(k.handover_ready) || 0;
+  const elementCount = Number(k.elements) || 0;
+  const readyPct = elementCount ? Math.min(100, Math.max(0, Math.round(readyCount / elementCount * 100))) : 0;
+  const activeDevices = devices?.filter((device) => device.status === "active") || [];
+  const onlineCount = activeDevices.filter((device) => device.session?.status === "online").length;
+  const staleCount = activeDevices.filter((device) => ["stale", "shutdown"].includes(device.session?.status)).length;
+  const latestDevice = activeDevices.find((device) => device.session?.status === "online") || activeDevices[0];
   const weeks = d.weeks;
   const max = Math.max(2, ...weeks.map((w) => Math.max(w.raised, w.closed)));
   const W = 560, H = 170, pad = 26, bw = (W - pad * 2) / weeks.length;
@@ -151,6 +158,16 @@ async function dashboard() {
   view.innerHTML = `
   <div class="head"><div><span class="eyebrow">Civil infrastructure · quality status</span><h1>Quality dashboard</h1></div>
     <span class="muted small mono">${esc(META.today)}</span></div>
+  <section class="quality-intro" aria-label="Quality workflow">
+    <span class="eyebrow">Connected quality management</span>
+    <p>From controlled requirements to inspection evidence, NCR decisions and traceable handover. Values below come from this demo workspace (synthetic data).</p>
+  </section>
+  <nav class="quality-flow" aria-label="Explore the quality lifecycle">
+    <a class="quality-stage" href="#/elements"><span class="quality-index">01 · ASSETS</span><strong>Infrastructure elements</strong><span>Bridge · Tunnel · Foundation</span></a>
+    <a class="quality-stage" href="#/requirements"><span class="quality-index">02 · CONTROL</span><strong>Inspection & evidence</strong><span>Requirements · ITP · Tests</span></a>
+    <a class="quality-stage" href="#/ncrs"><span class="quality-index">03 · DECISIONS</span><strong>NCR & corrective action</strong><span>Containment · Disposition · Closure</span></a>
+    <a class="quality-stage" href="#/elements"><span class="quality-index">04 · DELIVERY</span><strong>Quality traceability</strong><span>Approval · Handover · Audit trail</span></a>
+  </nav>
   ${renderActionBoard(ncrList)}
   <div class="kpis">
     <a class="kpi ${k.open_ncrs ? "warn" : ""}" href="#/ncrs"><span class="v">${k.open_ncrs}</span><span class="l">Open NCRs · ${k.major_open} major</span></a>
@@ -160,6 +177,26 @@ async function dashboard() {
     <div class="kpi" title="First-ever inspection per element and activity, first inspected in the last 30 days"><span class="v">${k.first_time_pass_pct ?? "–"}<small style="font-size:14px">%</small></span><span class="l">First attempt passed · 30 days</span></div>
     <div class="kpi"><span class="v">${k.handover_ready}/${k.elements}</span><span class="l">Elements ready for handover</span></div>
     <a class="kpi ${k.kc_ok_pct !== null && k.kc_ok_pct < 100 ? "warn" : ""}" href="#/rig"><span class="v">${k.kc_ok_pct ?? "–"}<small style="font-size:14px">%</small></span><span class="l">KC columns in tolerance (${k.kc_total})</span></a>
+  </div>
+  <div class="grid g2 quality-insights">
+    <section class="panel">
+      <div class="panel-h"><h2>Handover readiness</h2><a href="#/elements" class="small">View elements →</a></div>
+      <div class="readiness-layout">
+        <div class="readiness-donut" role="img" aria-label="${readyPct}% of elements ready for handover" style="--readiness:${readyPct}%"><span>${readyPct}%</span></div>
+        <div class="readiness-details"><strong>${readyCount} of ${elementCount} elements</strong>
+          <span class="muted">Meet the system's handover-ready conditions, including accepted inspections, linked evidence and no active NCR restrictions.</span></div>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="panel-h"><h2>Technical monitoring</h2><a href="#/monitoring" class="small">Devices & sessions →</a></div>
+      ${devices ? `<div class="monitor-overview">
+        <div class="monitor-stat"><strong>${activeDevices.length}</strong><span>Active devices</span></div>
+        <div class="monitor-stat"><strong>${onlineCount}</strong><span>Reporting</span></div>
+        <div class="monitor-stat"><strong>${staleCount}</strong><span>Stale / shutdown</span></div>
+      </div>
+      ${latestDevice ? `<div class="monitor-sample"><span><a href="#/device/${encodeURIComponent(latestDevice.id)}">${esc(latestDevice.name)}</a> · ${esc(latestDevice.id)}</span><span>${latestDevice.session?.volts == null ? "No voltage" : `${Number(latestDevice.session.volts).toFixed(2)} V`} · ${latestDevice.session?.readings ?? 0} readings</span></div>` : '<p class="empty">No active devices. Register equipment in Field monitoring.</p>'}
+      <p class="small muted">Equipment-health telemetry is separate from engineering acceptance evidence.</p>` : '<p class="empty">Device summary unavailable. Open monitoring to retry.</p>'}
+    </section>
   </div>
   <div class="grid g2">
     <section class="panel">

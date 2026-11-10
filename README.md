@@ -22,6 +22,12 @@ An independent quality-traceability prototype for large civil engineering infras
 | Recovery | Online database backup and checksum/integrity-verified restore into a new directory |
 | Interface | Responsive workspace, table search, keyboard navigation, evidence status and project setup |
 
+## Interface design
+
+The workspace uses a responsive midnight-navy and teal theme. Its dashboard links the infrastructure-element, inspection/requirements, NCR and delivery workflows, and shows handover readiness and registered sensor health from the existing API. All figures reflect the current workspace dataset; there are no hard-coded design-mockup metrics. The generated visual concepts are not screenshots of the deployed application.
+
+See [UX redesign notes](docs/UX_REDESIGN.md) for scope, limitations and verification.
+
 ## Run the local demo
 
 Python 3.12+. Windows:
