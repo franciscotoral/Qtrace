@@ -73,6 +73,17 @@ def main():
                     expect(
                         page.get_by_role("heading", name="Quality dashboard")
                     ).to_be_visible()
+                    # The visual overview must be connected to live demo state.
+                    expect(page.locator(".quality-stage")).to_have_count(4)
+                    expect(
+                        page.get_by_role("heading", name="Handover readiness", exact=True)
+                    ).to_be_visible()
+                    expect(
+                        page.get_by_role("heading", name="Technical monitoring")
+                    ).to_be_visible()
+                    expect(
+                        page.locator('link[href="/dashboard-theme.css"]')
+                    ).to_have_count(1)
                     page.screenshot(
                         path=OUTPUT / "dashboard-desktop.png", full_page=True
                     )
