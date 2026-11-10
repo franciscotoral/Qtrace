@@ -140,6 +140,14 @@ USERS = {
     },
 }
 
+DISPOSITION_LABELS = {
+    "rework": "Rework to drawing",
+    "repair": "Repair per approved method",
+    "use_as_is": "Use as is (justified)",
+    "reject": "Reject / replace",
+    "other": "Other",
+}
+
 # Tolerances used by the rig-data check (demo values, normally from the approved design)
 KC_DEPTH_TOL_M = 0.20  # column may be at most 0.20 m shorter than design depth
 KC_BINDER_MIN_RATIO = 0.95  # binder content at least 95 % of design
@@ -213,7 +221,7 @@ def seed(con):
             "Design",
             "Drawing DEMO-BR07-K-1201 rev C (demo)",
             "Concrete cover, foundations",
-            "Nominal cover to reinforcement 50 mm, tolerance −0/+10 mm, in bridge 07 pier foundations.",
+            "Nominal cover to reinforcement 50 mm, permitted deviation −10/+15 mm (EN 13670), in bridge 07 pier foundations.",
             "Design",
             "Inspection before pour",
         ),
@@ -289,6 +297,15 @@ def seed(con):
             "Design",
             "Hold point inspection",
         ),
+        (
+            "R-011",
+            "Design",
+            "Reinforcement drawing DEMO-BR07-K-1202 rev B (demo)",
+            "Reinforcement layout and bar sizes",
+            "Bar diameters, positions and laps per reinforcement drawing and bar schedule; position deviations within EN 13670 limits.",
+            "Design",
+            "Inspection before pour",
+        ),
     ]
     cur.executemany(
         "INSERT INTO requirements (code,source,reference,title,text,owner,verification) VALUES (?,?,?,?,?,?,?)",
@@ -346,7 +363,7 @@ def seed(con):
                 "Reinforcement inspection",
                 "Armeringskontroll",
                 "Bar sizes, spacing, cover",
-                "Cover 50 −0/+10 mm",
+                "Cover 50 −10/+15 mm",
                 "H",
                 "R-002",
                 "Reinforcement checklist + photos",
@@ -622,7 +639,53 @@ def seed(con):
                 _dt(D(closed_days), 16) if closed_days is not None else None,
             ),
         )
-        return cur.lastrowid
+        nid = cur.lastrowid
+        _seed_ncr_history(cur, nid, code, status, raised, created_days, closed_days, f)
+        return nid
+
+    def _seed_ncr_history(cur, nid, code, status, raised, created_days, closed_days, f):
+        """Synthetic lifecycle events so each seeded NCR shows a traceable history."""
+        steps = ["open", "contained", "dispositioned", "action", "closed"]
+        reached = steps[: steps.index(status) + 1]
+        start = datetime.combine(D(created_days), datetime.min.time()).replace(hour=14)
+        if closed_days is not None:
+            end = datetime.combine(D(closed_days), datetime.min.time()).replace(hour=16)
+        else:
+            # open items: spread the steps taken so far over the elapsed time
+            end = start + (datetime.now() - start) * 0.7
+        span = end - start
+        disp = DISPOSITION_LABELS.get(f.get("disposition") or "", f.get("disposition") or "")
+        who = {
+            "open": raised,
+            "contained": raised,
+            "dispositioned": f.get("disposition_by") or ENG,
+            "action": QUAL,
+            "closed": QUAL,
+        }
+        text = {
+            "open": "NCR raised",
+            "contained": "Containment recorded",
+            "dispositioned": f"Disposition approved: {disp}",
+            "action": "Correction, root cause and corrective action recorded",
+            "closed": "Effectiveness verified and NCR closed",
+        }
+        last = max(len(reached) - 1, 1)
+        for i, s in enumerate(reached):
+            ts = start + span * (i / last) if i else start
+            # keep synthetic steps within site working hours
+            if i and i < len(reached) - 1 or (i and closed_days is None):
+                ts = ts.replace(hour=min(max(ts.hour, 8), 17), minute=0 if ts.minute < 30 else 30)
+            cur.execute(
+                "INSERT INTO events (ts,actor,entity,entity_id,action,detail) VALUES (?,?,?,?,?,?)",
+                (
+                    ts.isoformat(timespec="minutes"),
+                    who[s],
+                    "ncr",
+                    nid,
+                    "raised" if s == "open" else s,
+                    f"{code}: {text[s]}",
+                ),
+            )
 
     closed_kw = dict(
         containment="Work stopped and area marked; no further activity until disposition.",
@@ -632,6 +695,52 @@ def seed(con):
         correction="Corrected and re-inspected.",
         verification="Re-inspection passed; records filed.",
     )
+
+    # Closure details specific to each historical NCR (overrides closed_kw)
+    hist_detail = {
+        "Subcontractor ITP not approved before start": dict(
+            containment="Formwork activity stopped until the ITP was reviewed.",
+            disposition="use_as_is",
+            disposition_note="Work already done inspected against the ITP once approved; no defects found.",
+            correction="ITP rev A approved; completed formwork inspected and accepted.",
+            verification="Next 2 subcontractor start-ups checked: ITP approved before start.",
+        ),
+        "Survey control point not verified": dict(
+            containment="Setting-out paused; control point re-surveyed.",
+            disposition="use_as_is",
+            disposition_note="Control point verified within ±3 mm; setting-out remains valid.",
+            correction="Control point verified and recorded in survey log.",
+            verification="Weekly control-point checks recorded for 4 consecutive weeks.",
+        ),
+        "Superseded drawing in use on site": dict(
+            containment="Rev B copies removed from site; work done since rev C issue identified.",
+            disposition="use_as_is",
+            disposition_note="Rev B and rev C compared: no change affecting work already built.",
+            correction="All paper copies withdrawn; site teams informed of rev C.",
+            verification="3 weekly cabin checks with no superseded drawings found.",
+        ),
+        "Grouting log incomplete for round 37": dict(
+            containment="Round 38 held until log format confirmed with operator.",
+            disposition="use_as_is",
+            disposition_note="Stop pressures recovered from rig data; grouting met design criteria.",
+            correction="Log for round 37 completed from rig data and signed.",
+            verification="Logs for rounds 38–45 complete on first review.",
+        ),
+        "Binder sensor drift on rig 2": dict(
+            containment="Rig 2 stopped; columns since last calibration flagged for review.",
+            disposition="use_as_is",
+            disposition_note="Corrected binder values ≥ 95 % of design; penetration tests confirm strength.",
+            correction="Rig 2 recalibrated; affected column records corrected.",
+            verification="Weekly calibration checks within ±2 % for 3 weeks.",
+        ),
+        "Concrete supplier certificate expired": dict(
+            containment="Deliveries from supplier suspended; concrete already placed identified and quarantined pending assessment.",
+            disposition="use_as_is",
+            disposition_note="Certification body confirmed continuous certification; delivered batches assessed against R-003 using delivery notes and strength test results.",
+            correction="Renewed certificate obtained and filed; affected deliveries linked to test results.",
+            verification="Next 3 deliveries checked against a valid certificate; no recurrence.",
+        ),
+    }
 
     # Historical NCRs (closed) to give the dashboard a realistic history
     hist = [
@@ -717,7 +826,7 @@ def seed(con):
             16,
             "Supplier",
             "No expiry tracking for supplier certificates",
-            "Certificate expiry alerts in supplier register",
+            "Certificate expiry alerts in supplier register, 30 days before expiry",
         ),
     ]
     for el, src, sev, t, d, rq, cd, due, cl, cat, rc, ca in hist:
@@ -735,7 +844,7 @@ def seed(con):
             root_cause_cat=cat,
             root_cause=rc,
             corrective_action=ca,
-            **closed_kw,
+            **{**closed_kw, **hist_detail.get(t, {})},
         )
 
     # ---- Element P3: almost ready for handover; cover NCR found and closed ----
@@ -761,14 +870,14 @@ def seed(con):
         4,
         26,
         "fail",
-        "Cover 38–42 mm along north edge, 6 locations. Spacers 40 mm used instead of 50 mm.",
+        "Cover 33–38 mm along north edge, 6 locations. Spacers 35 mm used instead of 50 mm.",
     )
     ncr(
         "DEMO-BR07-P3",
         "inspection",
         "major",
         "Insufficient concrete cover – P3 north edge",
-        "Measured cover 38–42 mm at 6 locations vs required 50 −0/+10 mm. Wrong spacer size (40 mm).",
+        "Measured cover 33–38 mm at 6 locations vs required 50 mm −10/+15 mm. Wrong spacer size (35 mm).",
         "R-002",
         26,
         5,
@@ -781,7 +890,7 @@ def seed(con):
         disposition_note="Replace spacers with 50 mm; re-inspect full perimeter.",
         disposition_by=ENG,
         root_cause_cat="Materials",
-        root_cause="Spacer size not specified on bar schedule; 40 mm spacers delivered for slabs used here.",
+        root_cause="Spacer size not specified on bar schedule; 35 mm spacers delivered for slabs used here.",
         correction="Spacers replaced; cover re-measured 50–56 mm.",
         corrective_action="Spacer size added to bar schedules and pre-pour checklist.",
         verification="Re-inspection passed at 100 % of perimeter.",
@@ -833,8 +942,8 @@ def seed(con):
         "inspection",
         "major",
         "Starter bars displaced and wrong diameter – P4",
-        "Column starter bars displaced ~35 mm; 2 bars Ø25 installed where drawing shows Ø32.",
-        "R-002",
+        "Column starter bars displaced ~35 mm; 2 bars Ø25 installed where drawing DEMO-BR07-K-1202 rev B shows Ø32.",
+        "R-011",
         2,
         5,
         "contained",
@@ -895,7 +1004,7 @@ def seed(con):
         "audit",
         "minor",
         "Welding coordinator not named for steel railings supplier",
-        "Supplier audit: EN ISO 3834 welding coordinator not appointed for the railing contract.",
+        "Supplier audit: no welding coordinator (EN ISO 14731) appointed for the railing contract, as required by EN 1090-2 for EXC3.",
         "R-008",
         15,
         10,
@@ -905,7 +1014,7 @@ def seed(con):
         disposition_note="Supplier to appoint coordinator; existing items to be reviewed.",
         disposition_by=ENG,
         root_cause_cat="Supplier",
-        root_cause="Prequalification did not check EN ISO 3834 role appointment.",
+        root_cause="Prequalification did not check welding coordination per EN 1090-2 / EN ISO 14731.",
         correction="Coordinator appointment requested from supplier.",
     )
     ncr(
@@ -929,8 +1038,6 @@ def seed(con):
             "inspection",
             "Failed hold point 'Reinforcement inspection' on DEMO-BR07-P4 → NCR raised",
         ),
-        (D(2), INSP, "ncr", "Containment recorded on P4 starter bars NCR"),
-        (D(3), INSP, "ncr", "Raised shotcrete test panel NCR on DEMO-TUN-S04"),
         (D(5), INSP, "inspection", "Setting out passed on DEMO-BR03-A1"),
         (D(6), INSP, "inspection", "Rock bolts passed on DEMO-TUN-S04"),
     ]

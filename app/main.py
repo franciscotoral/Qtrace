@@ -601,7 +601,7 @@ def advance(
     )
     label = {
         "contained": "Containment recorded",
-        "dispositioned": f"Disposition approved: {(data.get('disposition') or '').replace('_', ' ')}",
+        "dispositioned": f"Disposition approved: {db.DISPOSITION_LABELS.get(data.get('disposition') or '', (data.get('disposition') or '').replace('_', ' '))}",
         "action": "Correction, root cause and corrective action recorded",
         "closed": "Effectiveness verified and NCR closed",
     }[target]

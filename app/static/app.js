@@ -53,6 +53,17 @@ const ITEM_STATE = {
 };
 const PT = { H: "Hold point", W: "Witness point", R: "Review" };
 const SRC = { inspection: "Inspection", rig_data: "Rig data", audit: "Audit" };
+const DISPOSITION = { rework: "Rework to drawing", repair: "Repair per approved method", use_as_is: "Use as is (justified)", reject: "Reject / replace", other: "Other" };
+// File picker with English labels (the native control follows the browser language)
+function filePick(id, accept, extra = "") {
+  return `<span class="file-pick"><input id="${id}" type="file" accept="${accept}" ${extra}><label class="btn sm" for="${id}">Choose file</label><span class="small muted" data-file-name="${id}">No file selected</span></span>`;
+}
+document.addEventListener("change", (e) => {
+  const t = e.target;
+  if (!(t instanceof HTMLInputElement) || t.type !== "file") return;
+  const out = document.querySelector(`[data-file-name="${t.id}"]`);
+  if (out) out.textContent = t.files && t.files.length ? t.files[0].name : "No file selected";
+});
 const chip = (st) => `<span class="chip c-${st}">${esc(STATUS[st][0])}</span>`;
 const sev = (s) => `<span class="chip c-${s}">${esc(s)}</span>`;
 const pt = (p) => `<span class="pt pt-${p}" title="${esc(PT[p])}">${p}</span>`;
@@ -304,9 +315,9 @@ function wireInspect(e) {
         <span class="small muted">as ${esc(META.users[USER].name)} (${esc(META.users[USER].role)})</span></div>
       <label for="n-${id}">Notes <span class="muted" style="font-weight:400" id="nh-${id}">– measurements, location, what you checked</span></label>
       <textarea id="n-${id}" placeholder="e.g. Cover 50–55 mm measured at 12 points"></textarea>
-      <label for="ev-${id}">Evidence document (PDF or image; required to pass)</label><input id="ev-${id}" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp">
+      <label for="ev-${id}">Evidence document (PDF or image; required to pass)</label>${filePick(`ev-${id}`, ".pdf,.jpg,.jpeg,.png,.webp")}
       <label for="p-${id}">Photo <span class="muted" style="font-weight:400">(optional, opens camera on phones)</span></label>
-      <input id="p-${id}" type="file" accept="image/*" capture="environment">
+      ${filePick(`p-${id}`, "image/*", 'capture="environment"')}
       ${it.point_type === "H" ? `<div class="callout sig small">This is a <b>hold point</b>: work on the following steps stays locked until it passes.</div>` : ""}
       <div class="row"><button class="btn pri" data-save disabled>Save inspection</button><button class="btn" data-cancel>Cancel</button></div>`;
     f.querySelectorAll("[data-r]").forEach((r) => r.addEventListener("click", () => {
@@ -380,7 +391,7 @@ async function ncr(id) {
       ${n.columns.length ? `<div class="tbl"><table><thead><tr><th>Column</th><th>Depth / design</th><th>Binder / design</th></tr></thead><tbody>${n.columns.map((c) => `<tr><td class="mono">${esc(c.column_no)}</td><td class="num">${c.depth.toFixed(2)} / ${c.design_depth.toFixed(2)} m</td><td class="num">${c.binder.toFixed(1)} / ${c.design_binder.toFixed(1)} kg/m</td></tr>`).join("")}</tbody></table></div>` : ""}
       <dl class="kv">
         ${done("Containment", n.containment, "Omedelbar åtgärd")}
-        ${n.disposition ? `<div><dt>Disposition</dt><dd><b>${esc(n.disposition.replace(/_/g, " "))}</b> – ${esc(n.disposition_note)} <span class="muted">(${esc(n.disposition_by)})</span></dd></div>` : ""}
+        ${n.disposition ? `<div><dt>Disposition</dt><dd><b>${esc(DISPOSITION[n.disposition] || n.disposition.replace(/_/g, " "))}</b> – ${esc(n.disposition_note)} <span class="muted">(${esc(n.disposition_by)})</span></dd></div>` : ""}
         ${done("Correction", n.correction)}
         ${n.root_cause ? `<div><dt>Root cause</dt><dd><span class="chip c-minor">${esc(n.root_cause_cat)}</span> ${esc(n.root_cause)}</dd></div>` : ""}
         ${done("Corrective action", n.corrective_action, "Korrigerande åtgärd")}
@@ -428,8 +439,8 @@ function nextStepForm(n) {
     <textarea id="f-corrective_action" placeholder="e.g. Bar diameters added to pre-pour checklist; toolbox talk for the rebar crew"></textarea>`;
   if (n.status === "action") fields = `
     <label for="f-verification">Effectiveness verification</label>
-    <textarea id="f-verification" placeholder="How you confirmed the action works, e.g. next 3 pours inspected without recurrence"></textarea>`;
-  if (n.status === "dispositioned" || n.status === "action") fields += '<label for="ncr-evidence">Supporting evidence (PDF or image)</label><input id="ncr-evidence" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp"><p class="small muted">A linked document is required for this decision.</p>';
+    <textarea id="f-verification" placeholder="How you confirmed the action works, e.g. ${n.source === "audit" ? "next 2 supplier deliveries checked without recurrence" : n.source === "rig_data" ? "next 3 weekly calibration checks within tolerance" : "next 3 inspections of the same activity without recurrence"}"></textarea>`;
+  if (n.status === "dispositioned" || n.status === "action") fields += '<label for="ncr-evidence">Supporting evidence (PDF or image)</label>' + filePick("ncr-evidence", ".pdf,.jpg,.jpeg,.png,.webp") + '<p class="small muted">A linked document is required for this decision.</p>';
   if (n.status === "dispositioned" && n.disposition === "reject") fields += '<label class="row"><input type="checkbox" id="replacement-confirmed"> Rejected work has been replaced; evidence attached</label>';
   if (n.release_conditions) fields = `<div class="callout info"><b>Acceptance conditions</b>${esc(n.release_conditions)}</div>` + fields;
   const btn = { open: "Record containment", contained: "Approve disposition", dispositioned: "Record action", action: "Verify and close" }[n.status];
@@ -513,7 +524,7 @@ async function rig() {
     <section class="panel" style="align-content:start">
       <h2>Import rig export (CSV)</h2>
       <p class="small muted">Columns: column_no, installed_on, design_depth_m, depth_m, design_binder_kg_m, binder_kg_m</p>
-      <label for="kcfile">CSV file</label><input id="kcfile" type="file" accept=".csv,text/csv">
+      <label for="kcfile">CSV file</label>${filePick("kcfile", ".csv,text/csv")}
       <div class="row"><button class="btn pri" id="kcup">Import file</button><button class="btn sig" id="kcsample">Import sample export (30 columns)</button></div>
       <a class="small" href="/sample/kc_rig_export.csv">Download sample CSV</a>
       <div id="kcres"></div>
