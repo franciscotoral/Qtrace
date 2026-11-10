@@ -31,3 +31,21 @@ This is a usability-focused change set on `feat/ux-workspace-2026-10`. It does n
 ## Verification
 
 GitHub Actions runs `pytest`, Ruff, dependency audit, Playwright browser workflows, and a Docker health check. Confirm the latest branch run passes before merging. Do not treat passing tests as acceptance against real OL31 contractual limits.
+
+
+## Phase 2 — Midnight/teal design system (November 2026)
+
+- Added `app/static/dashboard-theme.css`, a responsive dark-navy/teal visual layer over the existing CSS. Uses native HTML/CSS, not generated screenshots or an additional frontend framework.
+- Added a four-stage quality lifecycle on the dashboard, with real links to Elements, Requirements, NCRs and delivery records. These are navigational links, **not** steps that approve work.
+- Added **handover readiness**: number/percentage of elements satisfying existing server-calculated readiness rules. This is not an ISO-compliance score or an OL31 progress claim.
+- Added a **technical monitoring snapshot** using `/api/devices` (active, reporting, stale/shutdown devices, with a link to a session). Failure to load monitoring does not hide the main dashboard. Device-health telemetry is not used as construction acceptance evidence.
+- Kept the existing battery/endurance chart and device-detail views, inspection/NCR worklist, roles, audit workflow, server validation, project demo banner and mobile navigation.
+- Extended the Playwright dashboard smoke test to assert that the lifecycle links and dashboard insight panels render.
+
+### Display/data integrity
+
+The visual concepts illustrated a hypothetical QTrace dashboard. The implementation does not copy illustrative figures (e.g. 96.4% compliance or 1,287 inspections) into the app. Actual counts are sourced from QTrace API endpoints and still refer to the explicitly fictitious reference dataset. The generated concept images are **not** evidence of product functionality.
+
+### Verification
+
+Run the repository's existing pytest, Ruff, Playwright and Docker CI checks. Check contrast, mobile scrolling, kiosk-size layouts and the browser's real rendering before production deployment. No acceptance rules or backend tables have been modified in this workstream.
