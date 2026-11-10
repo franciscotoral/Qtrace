@@ -131,7 +131,7 @@ def test_installable_web_app_manifest_and_icons(client):
     data = manifest.json()
     assert data["display"] == "standalone" and data["start_url"].startswith("/")
     purposes = {icon["purpose"] for icon in data["icons"]}
-    assert {"any", "maskable"} <= purposes
+    assert purposes == {"any"}  # Transparent artwork is not a full-bleed maskable icon.
     for icon in data["icons"] + [{"src": "/icons/apple-touch-icon.png"}]:
         response = client.get(icon["src"])
         assert response.status_code == 200, icon["src"]
