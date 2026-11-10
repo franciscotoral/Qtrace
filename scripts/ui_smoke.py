@@ -76,7 +76,7 @@ def main():
                     # The visual overview must be connected to live demo state.
                     expect(page.locator(".quality-stage")).to_have_count(4)
                     expect(
-                        page.get_by_role("heading", name="Handover readiness")
+                        page.get_by_role("heading", name="Handover readiness", exact=True)
                     ).to_be_visible()
                     expect(
                         page.get_by_role("heading", name="Technical monitoring")
