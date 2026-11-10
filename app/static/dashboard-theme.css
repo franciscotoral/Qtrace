@@ -35,9 +35,8 @@ a { color:var(--spruce); }
 .bar-in { gap:21px; }
 .brand { letter-spacing:-.045em; font-size:29px; }
 .logo {
-  width:23px; height:23px; transform:skew(-18deg);
-  background:linear-gradient(90deg,#24ddcf 0 38%,transparent 38% 55%,#24ddcf 55% 100%);
-  border-radius:1px; box-shadow:none;
+  width:36px; height:36px; transform:none;
+  background:none; border-radius:0; box-shadow:none;
 }
 .brand-sub { color:#a6c9d1; letter-spacing:.065em; }
 .nav-label { color:#85aebf; }
